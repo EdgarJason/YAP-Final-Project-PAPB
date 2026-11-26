@@ -16,10 +16,14 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Fingerprint
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.ui.text.style.TextAlign
+import com.example.yap_finalprojectpapb.data.security.BiometricPromptHelper
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -68,11 +72,14 @@ fun LoginScreen(
 
     LaunchedEffect(Unit) {
         authViewModel.clearFeedback()
+        authViewModel.refreshBiometricState()
     }
 
     LogInContent(
         isLoading = authState.isLoading,
         errorMessage = authState.errorMessage,
+        canUseBiometricQuickLogin = authState.canUseBiometricQuickLogin,
+        savedBiometricEmail = authState.savedBiometricEmail,
         onLogInSubmit = { email, password ->
             authViewModel.loginWithEmail(
                 email = email,
@@ -86,6 +93,19 @@ fun LoginScreen(
                 onSuccess = onLogInClick
             )
         },
+        onBiometricLoginClick = {
+            BiometricPromptHelper.authenticate(
+                context = context,
+                title = "Masuk dengan Sidik Jari",
+                subtitle = "Masuk cepat sebagai ${authState.savedBiometricEmail}",
+                onSuccess = {
+                    authViewModel.loginWithBiometric(onSuccess = onLogInClick)
+                },
+                onError = { message ->
+                    authViewModel.reportBiometricError(message)
+                }
+            )
+        },
         onSignUpClick = onSignUpClick,
         onForgotPasswordClick = onForgotPasswordClick
     )
@@ -95,8 +115,11 @@ fun LoginScreen(
 fun LogInContent(
     isLoading: Boolean = false,
     errorMessage: String? = null,
+    canUseBiometricQuickLogin: Boolean = false,
+    savedBiometricEmail: String = "",
     onLogInSubmit: (String, String) -> Unit = { _, _ -> },
     onGoogleSignInClick: () -> Unit = {},
+    onBiometricLoginClick: () -> Unit = {},
     onSignUpClick: () -> Unit = {},
     onForgotPasswordClick: () -> Unit = {}
 ) {
@@ -238,6 +261,37 @@ fun LogInContent(
                     )
                 }
             )
+
+            if (canUseBiometricQuickLogin) {
+                Spacer(modifier = Modifier.height(12.dp))
+
+                AppButton(
+                    text = "Masuk dengan Sidik Jari",
+                    onClick = onBiometricLoginClick,
+                    enabled = !isLoading,
+                    variant = AppButtonVariant.Secondary,
+                    colorStyle = AppButtonColorStyle.Blue,
+                    leadingIcon = {
+                        Icon(
+                            imageVector = Icons.Outlined.Fingerprint,
+                            contentDescription = "Sidik Jari",
+                            tint = BlueDarker,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                )
+
+                if (savedBiometricEmail.isNotBlank()) {
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(
+                        text = "Akun tersimpan: $savedBiometricEmail",
+                        fontFamily = PlusJakartaSansFamily,
+                        fontSize = 12.sp,
+                        color = Neutral500,
+                        textAlign = TextAlign.Center
+                    )
+                }
+            }
 
             Spacer(modifier = Modifier.height(24.dp))
 

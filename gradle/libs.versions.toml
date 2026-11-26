@@ -17,6 +17,7 @@ credentials = "1.5.0-rc01"
 googleid = "1.1.1"
 coil = "2.7.0"
 coreSplashscreen = "1.0.1"
+biometric = "1.1.0"
 
 [libraries]
 androidx-navigation-compose = { group = "androidx.navigation", name = "navigation-compose", version.ref = "navigationCompose" }
@@ -48,6 +49,7 @@ androidx-credentials-play-services-auth = { group = "androidx.credentials", name
 google-id = { group = "com.google.android.libraries.identity.googleid", name = "googleid", version.ref = "googleid" }
 coil-compose = { group = "io.coil-kt", name = "coil-compose", version.ref = "coil" }
 androidx-core-splashscreen = { group = "androidx.core", name = "core-splashscreen", version.ref = "coreSplashscreen" }
+androidx-biometric = { group = "androidx.biometric", name = "biometric", version.ref = "biometric" }
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }
