@@ -74,7 +74,9 @@ fun ChatStudioScreen(
     onUpdateClick: () -> Unit = {},
     onNewChatClick: () -> Unit = {},
     onProfileClick: () -> Unit = {},
-    onRecentSelect: (String) -> Unit = {}
+    onRecentSelect: (String) -> Unit = {},
+    onCommunityClick: () -> Unit = {},
+    onSharePromptClick: (String) -> Unit = {}
 ) {
     val generation by studioViewModel.state.collectAsState()
     val authState by authViewModel.uiState.collectAsState()
@@ -222,7 +224,47 @@ fun ChatStudioScreen(
                             }
                         }
 
-                        Spacer(Modifier.height(28.dp))
+                        Spacer(Modifier.height(20.dp))
+
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .clickable {
+                                    scope.launch { drawer.close() }
+                                    onCommunityClick()
+                                }
+                                .padding(vertical = 10.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(
+                                    imageVector = Icons.Outlined.Groups,
+                                    contentDescription = "Community",
+                                    tint = BlueDarker,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                                Spacer(Modifier.width(10.dp))
+                                Text(
+                                    text = "COMMUNITY",
+                                    fontFamily = PlusJakartaSansFamily,
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = BlueDarker
+                                )
+                            }
+                            Icon(
+                                painter = painterResource(id = R.drawable.ic_chevron_right),
+                                contentDescription = "Buka Community",
+                                tint = Neutral900,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
+
+                        HorizontalDivider(color = Neutral200)
+
+                        Spacer(Modifier.height(18.dp))
 
                         // RECENTS Header (Mengarah langsung ke Chat History)
                         Row(
@@ -579,7 +621,8 @@ fun ChatStudioScreen(
                                                     val filename = name.replace(Regex("[\\p{Cntrl}/\\\\:*?\"<>|]"), "").trim().take(80)
                                                     saveApk.launch("${filename.ifBlank { "Aplikasi" }}.apk")
                                                 },
-                                                onPreview = { studioViewModel.loadPreview(turn.id); tab = 1 }
+                                                onPreview = { studioViewModel.loadPreview(turn.id); tab = 1 },
+                                                onSharePrompt = { onSharePromptClick(turn.prompt) }
                                             )
                                             Spacer(Modifier.height(20.dp))
                                         }
@@ -1077,7 +1120,8 @@ private fun GenerationStatus(
     state: StudioUiState,
     onRetry: () -> Unit,
     onDownload: () -> Unit,
-    onPreview: () -> Unit
+    onPreview: () -> Unit,
+    onSharePrompt: () -> Unit = {}
 ) {
     Surface(
         color = NeutralWhite,
@@ -1143,6 +1187,31 @@ private fun GenerationStatus(
                     }
                 }
                 state.downloadMessage?.let { Text(it, fontFamily = PlusJakartaSansFamily, fontSize = 12.sp, color = Neutral500, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }) }
+                if (state.prompt.isNotBlank()) {
+                    HorizontalDivider(color = Neutral200)
+                    OutlinedButton(
+                        onClick = onSharePrompt,
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(12.dp),
+                        border = androidx.compose.foundation.BorderStroke(1.dp, BlueLightActive),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = BlueDark)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Share,
+                            contentDescription = null,
+                            tint = BlueDark,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            text = "Bagikan Prompt ke Community",
+                            fontFamily = PlusJakartaSansFamily,
+                            fontSize = 13.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = BlueDark
+                        )
+                    }
+                }
             }
         }
     }

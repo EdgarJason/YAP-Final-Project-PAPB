@@ -45,6 +45,8 @@ import com.example.yap_finalprojectpapb.ui.screens.ChangePasswordScreen
 import com.example.yap_finalprojectpapb.ui.screens.ChatHistoryScreen
 import com.example.yap_finalprojectpapb.ui.screens.ChatStudioScreen
 import com.example.yap_finalprojectpapb.ui.screens.CodeViewerScreen
+import com.example.yap_finalprojectpapb.ui.screens.CommunityScreen
+import com.example.yap_finalprojectpapb.ui.screens.CreatePostScreen
 import com.example.yap_finalprojectpapb.ui.screens.DeleteAccountScreen
 import com.example.yap_finalprojectpapb.ui.screens.ForgotPasswordScreen
 import com.example.yap_finalprojectpapb.ui.screens.LoginScreen
@@ -53,9 +55,11 @@ import com.example.yap_finalprojectpapb.ui.screens.OTPScreen
 import com.example.yap_finalprojectpapb.ui.screens.PreviewScreen
 import com.example.yap_finalprojectpapb.ui.screens.ProfileScreen
 import com.example.yap_finalprojectpapb.ui.screens.RegisterScreen
+import com.example.yap_finalprojectpapb.ui.screens.ThreadDetailScreen
 import com.example.yap_finalprojectpapb.ui.screens.WelcomeScreen
 import com.example.yap_finalprojectpapb.ui.theme.YAPFinalProjectPAPBTheme
 import com.example.yap_finalprojectpapb.ui.viewmodels.AuthViewModel
+import com.example.yap_finalprojectpapb.ui.viewmodels.CommunityViewModel
 import com.example.yap_finalprojectpapb.ui.viewmodels.StudioViewModel
 import com.google.firebase.auth.FirebaseAuth
 
@@ -77,6 +81,11 @@ object Routes {
     const val API_SETTINGS = "api_settings"
     const val PREVIEW = "preview"
     const val CODE_VIEWER = "code_viewer"
+    const val COMMUNITY = "community"
+    const val CREATE_POST = "create_post"
+    const val THREAD_DETAIL = "thread_detail/{postId}"
+
+    fun threadDetail(postId: String): String = "thread_detail/$postId"
 }
 
 class MainActivity : FragmentActivity() {
@@ -118,6 +127,7 @@ fun MainAppContent() {
 
     val authViewModel: AuthViewModel = viewModel()
     val authState by authViewModel.uiState.collectAsState()
+    val communityViewModel: CommunityViewModel = viewModel()
 
     Scaffold(
         modifier = Modifier
@@ -310,7 +320,60 @@ fun MainAppContent() {
                         onUpdateClick = { showUpdates = true },
                         onNewChatClick = { studioViewModel.reset() },
                         onProfileClick = { navController.navigate(Routes.PROFILE) },
-                        onRecentSelect = { navController.navigate(Routes.CHAT_STUDIO) }
+                        onRecentSelect = { navController.navigate(Routes.CHAT_STUDIO) },
+                        onCommunityClick = { navController.navigate(Routes.COMMUNITY) },
+                        onSharePromptClick = { prompt ->
+                            communityViewModel.prepareSharePrompt(prompt)
+                            navController.navigate(Routes.CREATE_POST)
+                        }
+                    )
+                }
+                composable(Routes.COMMUNITY) {
+                    CommunityScreen(
+                        communityViewModel = communityViewModel,
+                        authViewModel = authViewModel,
+                        onBackClick = { navController.popBackStack() },
+                        onCreatePostClick = {
+                            communityViewModel.clearDraftPrompt()
+                            navController.navigate(Routes.CREATE_POST)
+                        },
+                        onPostClick = { postId ->
+                            navController.navigate(Routes.threadDetail(postId))
+                        },
+                        onTryPromptClick = { prompt ->
+                            studioViewModel.reset()
+                            studioViewModel.buildApk(prompt)
+                            navController.popBackStack(Routes.CHAT_STUDIO, false)
+                        }
+                    )
+                }
+                composable(Routes.THREAD_DETAIL) { backStackEntry ->
+                    val postId = backStackEntry.arguments?.getString("postId").orEmpty()
+                    ThreadDetailScreen(
+                        postId = postId,
+                        communityViewModel = communityViewModel,
+                        authViewModel = authViewModel,
+                        onBackClick = { navController.popBackStack() },
+                        onTryPromptClick = { prompt ->
+                            studioViewModel.reset()
+                            studioViewModel.buildApk(prompt)
+                            navController.popBackStack(Routes.CHAT_STUDIO, false)
+                        }
+                    )
+                }
+                composable(Routes.CREATE_POST) {
+                    CreatePostScreen(
+                        communityViewModel = communityViewModel,
+                        authViewModel = authViewModel,
+                        conversations = studioState.conversations,
+                        onBackClick = { navController.popBackStack() },
+                        onPostPublished = {
+                            if (!navController.popBackStack(Routes.COMMUNITY, false)) {
+                                navController.navigate(Routes.COMMUNITY) {
+                                    popUpTo(Routes.CREATE_POST) { inclusive = true }
+                                }
+                            }
+                        }
                     )
                 }
                 composable(Routes.CHAT_HISTORY) {
