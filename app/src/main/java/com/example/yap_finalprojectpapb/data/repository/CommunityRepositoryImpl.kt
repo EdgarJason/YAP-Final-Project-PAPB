@@ -6,9 +6,11 @@ import com.example.yap_finalprojectpapb.domain.repository.CommunityRepository
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.ListenerRegistration
 import com.google.firebase.firestore.Query
 import com.google.firebase.firestore.QuerySnapshot
+import com.google.firebase.firestore.Source
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
@@ -103,6 +105,43 @@ class CommunityRepositoryImpl(
             firestoreListener?.remove()
             auth.removeAuthStateListener(authListener)
         }
+    }
+
+    override suspend fun fetchPosts(): List<CommunityPost> {
+        if (auth.currentUser == null) return emptyList()
+        return fetchQueryWithServerFallback(
+            query = firestore.collection(POSTS_COLLECTION)
+                .orderBy("createdAt", Query.Direction.DESCENDING),
+            mapper = { snapshot -> snapshot.documents.mapNotNull { it.toCommunityPost() } }
+        )
+    }
+
+    override suspend fun fetchReplies(postId: String): List<CommunityReply> {
+        val cleanPostId = postId.trim()
+        if (auth.currentUser == null || cleanPostId.isEmpty()) return emptyList()
+        return fetchQueryWithServerFallback(
+            query = firestore.collection(POSTS_COLLECTION)
+                .document(cleanPostId)
+                .collection(REPLIES_SUBCOLLECTION)
+                .orderBy("createdAt", Query.Direction.ASCENDING),
+            mapper = { snapshot -> snapshot.documents.mapNotNull { it.toCommunityReply(cleanPostId) } }
+        )
+    }
+
+    private suspend fun <T> fetchQueryWithServerFallback(
+        query: Query,
+        mapper: (QuerySnapshot) -> List<T>
+    ): List<T> {
+        val snapshot = try {
+            query.get(Source.SERVER).await()
+        } catch (error: FirebaseFirestoreException) {
+            if (error.code == FirebaseFirestoreException.Code.UNAVAILABLE) {
+                query.get().await()
+            } else {
+                throw error
+            }
+        }
+        return mapper(snapshot)
     }
 
     override suspend fun createPost(

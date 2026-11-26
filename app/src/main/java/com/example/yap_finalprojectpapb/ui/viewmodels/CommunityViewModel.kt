@@ -28,12 +28,14 @@ data class CommunityUiState(
     val selectedTab: CommunityTab = CommunityTab.TERBARU,
     val searchQuery: String = "",
     val isLoading: Boolean = true,
+    val isRefreshing: Boolean = false,
     val isSubmitting: Boolean = false,
     val errorMessage: String? = null,
     val successMessage: String? = null,
     val selectedPostId: String? = null,
     val replies: List<CommunityReply> = emptyList(),
     val isRepliesLoading: Boolean = false,
+    val isRepliesRefreshing: Boolean = false,
     val draftPrompt: String = ""
 ) {
     fun visiblePosts(currentUid: String?): List<CommunityPost> {
@@ -77,6 +79,64 @@ class CommunityViewModel(
 
     fun retryObservePosts() {
         observePosts()
+    }
+
+    fun refreshPosts() {
+        if (_uiState.value.isRefreshing) return
+        _uiState.update { it.copy(isRefreshing = true, errorMessage = null) }
+        viewModelScope.launch(coroutineContext) {
+            runCatching {
+                repository.fetchPosts()
+            }.onSuccess { fetched ->
+                _uiState.update {
+                    it.copy(
+                        posts = fetched,
+                        isLoading = false,
+                        isRefreshing = false,
+                        errorMessage = null
+                    )
+                }
+                if (postsJob?.isActive != true) {
+                    observePosts()
+                }
+            }.onFailure { error ->
+                _uiState.update {
+                    it.copy(
+                        isRefreshing = false,
+                        errorMessage = mapError(error)
+                    )
+                }
+            }
+        }
+    }
+
+    fun refreshThread(postId: String) {
+        if (_uiState.value.isRepliesRefreshing || postId.isBlank()) return
+        _uiState.update { it.copy(isRepliesRefreshing = true, errorMessage = null) }
+        viewModelScope.launch(coroutineContext) {
+            runCatching {
+                val freshPosts = repository.fetchPosts()
+                val freshReplies = repository.fetchReplies(postId)
+                freshPosts to freshReplies
+            }.onSuccess { (freshPosts, freshReplies) ->
+                _uiState.update {
+                    it.copy(
+                        posts = freshPosts,
+                        replies = freshReplies,
+                        isRepliesLoading = false,
+                        isRepliesRefreshing = false,
+                        errorMessage = null
+                    )
+                }
+            }.onFailure { error ->
+                _uiState.update {
+                    it.copy(
+                        isRepliesRefreshing = false,
+                        errorMessage = mapError(error)
+                    )
+                }
+            }
+        }
     }
 
     private fun observePosts() {

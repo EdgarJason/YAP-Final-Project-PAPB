@@ -7,6 +7,8 @@ import kotlinx.coroutines.flow.Flow
 interface CommunityRepository {
     fun observePosts(): Flow<List<CommunityPost>>
     fun observeReplies(postId: String): Flow<List<CommunityReply>>
+    suspend fun fetchPosts(): List<CommunityPost>
+    suspend fun fetchReplies(postId: String): List<CommunityReply>
     suspend fun createPost(
         authorUid: String,
         authorName: String,

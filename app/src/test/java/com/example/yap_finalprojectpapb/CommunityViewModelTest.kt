@@ -29,6 +29,20 @@ class CommunityViewModelTest {
         override fun observeReplies(postId: String): Flow<List<CommunityReply>> =
             repliesMap.map { it[postId].orEmpty() }
 
+        override suspend fun fetchPosts(): List<CommunityPost> = postsFlow.value
+
+        override suspend fun fetchReplies(postId: String): List<CommunityReply> =
+            repliesMap.value[postId].orEmpty()
+
+        fun seedExternalPost(post: CommunityPost) {
+            postsFlow.value = listOf(post) + postsFlow.value
+        }
+
+        fun seedExternalReply(postId: String, reply: CommunityReply) {
+            val current = repliesMap.value[postId].orEmpty()
+            repliesMap.value = repliesMap.value + (postId to (current + reply))
+        }
+
         override suspend fun createPost(
             authorUid: String,
             authorName: String,
@@ -196,5 +210,39 @@ class CommunityViewModelTest {
 
         vm.deletePost(postId)
         assertTrue(vm.uiState.value.posts.isEmpty())
+    }
+
+    @Test
+    fun refreshPostsAndRefreshThreadFetchLatestDataAndClearRefreshFlags() {
+        val repo = FakeCommunityRepository()
+        val vm = CommunityViewModel(repo, Dispatchers.Unconfined)
+
+        val externalPost = CommunityPost(
+            id = "ext-1",
+            authorUid = "u9",
+            authorName = "Other",
+            caption = "Baru posting",
+            promptText = "Buatkan app notes",
+            createdAt = 50_000L
+        )
+        repo.seedExternalPost(externalPost)
+
+        vm.refreshPosts()
+        assertFalse(vm.uiState.value.isRefreshing)
+        assertEquals(listOf("ext-1"), vm.uiState.value.posts.map { it.id })
+
+        val externalReply = CommunityReply(
+            id = "rep-1",
+            postId = "ext-1",
+            authorUid = "u8",
+            authorName = "Teman",
+            text = "Mantap!",
+            createdAt = 51_000L
+        )
+        repo.seedExternalReply("ext-1", externalReply)
+
+        vm.refreshThread("ext-1")
+        assertFalse(vm.uiState.value.isRepliesRefreshing)
+        assertEquals(listOf("rep-1"), vm.uiState.value.replies.map { it.id })
     }
 }

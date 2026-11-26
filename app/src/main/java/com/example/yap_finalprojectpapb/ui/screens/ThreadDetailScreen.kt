@@ -36,6 +36,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -43,6 +44,9 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
+import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -89,6 +93,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ThreadDetailScreen(
     postId: String,
@@ -237,56 +242,73 @@ fun ThreadDetailScreen(
                 }
             } else {
                 val isLiked = currentUid.isNotBlank() && post.likedByUids.contains(currentUid)
-                LazyColumn(
+                val pullRefreshState = rememberPullToRefreshState()
+                PullToRefreshBox(
+                    isRefreshing = uiState.isRepliesRefreshing,
+                    onRefresh = { communityViewModel.refreshThread(postId) },
+                    state = pullRefreshState,
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxWidth(),
-                    contentPadding = PaddingValues(horizontal = 20.dp, vertical = 16.dp)
-                ) {
-                    item(key = "main_post") {
-                        ThreadMainPostSection(
-                            post = post,
-                            isLiked = isLiked,
-                            repliesCount = maxOf(post.repliesCount, uiState.replies.size),
-                            onCopyPrompt = { copyPrompt(post.promptText) },
-                            onTryPrompt = { onTryPromptClick(post.promptText) },
-                            onToggleLike = { communityViewModel.toggleLike(post.id, currentUid) }
+                    indicator = {
+                        PullToRefreshDefaults.Indicator(
+                            state = pullRefreshState,
+                            isRefreshing = uiState.isRepliesRefreshing,
+                            modifier = Modifier.align(Alignment.TopCenter),
+                            containerColor = NeutralWhite,
+                            color = BlueNormal
                         )
                     }
+                ) {
+                    LazyColumn(
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 16.dp)
+                    ) {
+                        item(key = "main_post") {
+                            ThreadMainPostSection(
+                                post = post,
+                                isLiked = isLiked,
+                                repliesCount = maxOf(post.repliesCount, uiState.replies.size),
+                                onCopyPrompt = { copyPrompt(post.promptText) },
+                                onTryPrompt = { onTryPromptClick(post.promptText) },
+                                onToggleLike = { communityViewModel.toggleLike(post.id, currentUid) }
+                            )
+                        }
 
-                    if (uiState.isRepliesLoading && uiState.replies.isEmpty()) {
-                        item(key = "replies_loading") {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(vertical = 24.dp),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                CircularProgressIndicator(
-                                    color = BlueNormal,
-                                    modifier = Modifier.size(24.dp),
-                                    strokeWidth = 2.5.dp
+                        if (uiState.isRepliesLoading && uiState.replies.isEmpty()) {
+                            item(key = "replies_loading") {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(vertical = 24.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    CircularProgressIndicator(
+                                        color = BlueNormal,
+                                        modifier = Modifier.size(24.dp),
+                                        strokeWidth = 2.5.dp
+                                    )
+                                }
+                            }
+                        } else if (uiState.replies.isEmpty()) {
+                            item(key = "replies_empty") {
+                                Text(
+                                    text = "Belum ada balasan. Bagikan tips atau hasil remix prompt-mu di bawah.",
+                                    fontFamily = PlusJakartaSansFamily,
+                                    fontSize = 13.sp,
+                                    color = Neutral500,
+                                    modifier = Modifier.padding(vertical = 20.dp)
                                 )
                             }
-                        }
-                    } else if (uiState.replies.isEmpty()) {
-                        item(key = "replies_empty") {
-                            Text(
-                                text = "Belum ada balasan. Bagikan tips atau hasil remix prompt-mu di bawah.",
-                                fontFamily = PlusJakartaSansFamily,
-                                fontSize = 13.sp,
-                                color = Neutral500,
-                                modifier = Modifier.padding(vertical = 20.dp)
-                            )
-                        }
-                    } else {
-                        itemsIndexed(uiState.replies, key = { _, reply -> reply.id }) { index, reply ->
-                            ThreadReplyItem(
-                                reply = reply,
-                                isLast = index == uiState.replies.lastIndex,
-                                canDelete = reply.authorUid == currentUid && currentUid.isNotBlank(),
-                                onDeleteClick = { communityViewModel.deleteReply(post.id, reply.id) }
-                            )
+                        } else {
+                            itemsIndexed(uiState.replies, key = { _, reply -> reply.id }) { index, reply ->
+                                ThreadReplyItem(
+                                    reply = reply,
+                                    isLast = index == uiState.replies.lastIndex,
+                                    canDelete = reply.authorUid == currentUid && currentUid.isNotBlank(),
+                                    onDeleteClick = { communityViewModel.deleteReply(post.id, reply.id) }
+                                )
+                            }
                         }
                     }
                 }

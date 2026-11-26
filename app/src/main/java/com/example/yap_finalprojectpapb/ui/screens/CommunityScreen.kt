@@ -22,7 +22,9 @@ import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowForward
 import androidx.compose.material.icons.filled.Favorite
@@ -30,12 +32,16 @@ import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.ChatBubbleOutline
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
+import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -81,6 +87,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun CommunityScreen(
     communityViewModel: CommunityViewModel,
@@ -288,40 +295,59 @@ fun CommunityScreen(
                 }
             }
 
-            when {
-                uiState.isLoading && uiState.posts.isEmpty() -> {
-                    Box(
-                        modifier = Modifier.fillMaxSize(),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        CircularProgressIndicator(color = BlueNormal)
-                    }
-                }
-
-                visiblePosts.isEmpty() -> {
-                    CommunityEmptyState(
-                        tab = uiState.selectedTab,
-                        hasSearchQuery = uiState.searchQuery.isNotBlank(),
-                        onCreatePostClick = onCreatePostClick
+            val pullRefreshState = rememberPullToRefreshState()
+            PullToRefreshBox(
+                isRefreshing = uiState.isRefreshing,
+                onRefresh = communityViewModel::refreshPosts,
+                state = pullRefreshState,
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth(),
+                indicator = {
+                    PullToRefreshDefaults.Indicator(
+                        state = pullRefreshState,
+                        isRefreshing = uiState.isRefreshing,
+                        modifier = Modifier.align(Alignment.TopCenter),
+                        containerColor = NeutralWhite,
+                        color = BlueNormal
                     )
                 }
+            ) {
+                when {
+                    uiState.isLoading && uiState.posts.isEmpty() -> {
+                        Box(
+                            modifier = Modifier.fillMaxSize(),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            CircularProgressIndicator(color = BlueNormal)
+                        }
+                    }
 
-                else -> {
-                    LazyColumn(
-                        modifier = Modifier.fillMaxSize(),
-                        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 4.dp)
-                    ) {
-                        items(visiblePosts, key = { it.id }) { post ->
-                            CommunityThreadRow(
-                                post = post,
-                                isLiked = currentUid != null && post.likedByUids.contains(currentUid),
-                                onPostClick = { onPostClick(post.id) },
-                                onLikeClick = {
-                                    communityViewModel.toggleLike(post.id, currentUid.orEmpty())
-                                },
-                                onTryPromptClick = { onTryPromptClick(post.promptText) }
-                            )
-                            HorizontalDivider(color = Neutral200)
+                    visiblePosts.isEmpty() -> {
+                        CommunityEmptyState(
+                            tab = uiState.selectedTab,
+                            hasSearchQuery = uiState.searchQuery.isNotBlank(),
+                            onCreatePostClick = onCreatePostClick
+                        )
+                    }
+
+                    else -> {
+                        LazyColumn(
+                            modifier = Modifier.fillMaxSize(),
+                            contentPadding = PaddingValues(horizontal = 20.dp, vertical = 4.dp)
+                        ) {
+                            items(visiblePosts, key = { it.id }) { post ->
+                                CommunityThreadRow(
+                                    post = post,
+                                    isLiked = currentUid != null && post.likedByUids.contains(currentUid),
+                                    onPostClick = { onPostClick(post.id) },
+                                    onLikeClick = {
+                                        communityViewModel.toggleLike(post.id, currentUid.orEmpty())
+                                    },
+                                    onTryPromptClick = { onTryPromptClick(post.promptText) }
+                                )
+                                HorizontalDivider(color = Neutral200)
+                            }
                         }
                     }
                 }
@@ -548,6 +574,7 @@ private fun CommunityEmptyState(
     Column(
         modifier = Modifier
             .fillMaxSize()
+            .verticalScroll(rememberScrollState())
             .padding(horizontal = 32.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
