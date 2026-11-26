@@ -4,6 +4,9 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.widget.Toast
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -25,12 +28,10 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.ChatBubbleOutline
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.DeleteOutline
-import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
@@ -40,8 +41,6 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
@@ -59,18 +58,20 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.yap_finalprojectpapb.R
 import com.example.yap_finalprojectpapb.domain.model.CommunityPost
 import com.example.yap_finalprojectpapb.domain.model.CommunityReply
+import com.example.yap_finalprojectpapb.ui.components.AnimatedLikeButton
 import com.example.yap_finalprojectpapb.ui.components.AppButton
 import com.example.yap_finalprojectpapb.ui.components.AppButtonColorStyle
 import com.example.yap_finalprojectpapb.ui.components.AppButtonVariant
+import com.example.yap_finalprojectpapb.ui.components.CommunityMultilineInput
 import com.example.yap_finalprojectpapb.ui.components.UserAvatar
 import com.example.yap_finalprojectpapb.ui.theme.BlueDark
 import com.example.yap_finalprojectpapb.ui.theme.BlueDarker
@@ -112,7 +113,6 @@ fun ThreadDetailScreen(
     val currentPhotoUrl = authState.userProfile?.photoUrl.orEmpty()
 
     val post = uiState.posts.find { it.id == postId }
-    var replyText by rememberSaveable(postId) { mutableStateOf("") }
     var showMenu by remember { mutableStateOf(false) }
     var showDeleteDialog by remember { mutableStateOf(false) }
 
@@ -302,80 +302,34 @@ fun ThreadDetailScreen(
                             }
                         } else {
                             itemsIndexed(uiState.replies, key = { _, reply -> reply.id }) { index, reply ->
-                                ThreadReplyItem(
-                                    reply = reply,
-                                    isLast = index == uiState.replies.lastIndex,
-                                    canDelete = reply.authorUid == currentUid && currentUid.isNotBlank(),
-                                    onDeleteClick = { communityViewModel.deleteReply(post.id, reply.id) }
-                                )
+                                Box(modifier = Modifier.animateItem()) {
+                                    ThreadReplyItem(
+                                        reply = reply,
+                                        isLast = index == uiState.replies.lastIndex,
+                                        canDelete = reply.authorUid == currentUid && currentUid.isNotBlank(),
+                                        onDeleteClick = { communityViewModel.deleteReply(post.id, reply.id) }
+                                    )
+                                }
                             }
                         }
                     }
                 }
 
-                // Sticky Bottom Reply Input
-                HorizontalDivider(color = Neutral200)
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(NeutralWhite)
-                        .padding(horizontal = 18.dp, vertical = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    OutlinedTextField(
-                        value = replyText,
-                        onValueChange = { if (it.length <= 600) replyText = it },
-                        modifier = Modifier.weight(1f),
-                        placeholder = {
-                            Text(
-                                text = "Tulis balasan atau tips prompt...",
-                                fontFamily = PlusJakartaSansFamily,
-                                fontSize = 13.5.sp,
-                                color = Neutral500
-                            )
-                        },
-                        textStyle = TextStyle(
-                            fontFamily = PlusJakartaSansFamily,
-                            fontSize = 13.5.sp,
-                            color = Neutral900
-                        ),
-                        maxLines = 3,
-                        shape = RoundedCornerShape(16.dp),
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedContainerColor = Neutral100,
-                            unfocusedContainerColor = Neutral100,
-                            focusedBorderColor = BlueNormal,
-                            unfocusedBorderColor = BlueLightActive
-                        )
-                    )
-
-                    val canSend = replyText.isNotBlank() && !uiState.isSubmitting
-                    Box(
-                        modifier = Modifier
-                            .size(44.dp)
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(if (canSend) BlueDark else Neutral400)
-                            .clickable(enabled = canSend) {
-                                communityViewModel.addReply(
-                                    postId = post.id,
-                                    authorUid = currentUid,
-                                    authorName = currentName,
-                                    authorPhotoUrl = currentPhotoUrl,
-                                    text = replyText,
-                                    onSuccess = { replyText = "" }
-                                )
-                            },
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            painter = painterResource(id = R.drawable.ic_send_horizontal),
-                            contentDescription = "Kirim Balasan",
-                            tint = NeutralWhite,
-                            modifier = Modifier.size(18.dp)
+                // Isolated Sticky Reply Bar so typing never recomposes the whole feed
+                ThreadReplyInputBar(
+                    postId = post.id,
+                    isSubmitting = uiState.isSubmitting,
+                    onSendReply = { text, onDone ->
+                        communityViewModel.addReply(
+                            postId = post.id,
+                            authorUid = currentUid,
+                            authorName = currentName,
+                            authorPhotoUrl = currentPhotoUrl,
+                            text = text,
+                            onSuccess = onDone
                         )
                     }
-                }
+                )
             }
         }
     }
@@ -570,28 +524,14 @@ private fun ThreadMainPostSection(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(20.dp)
         ) {
-            Row(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(8.dp))
-                    .clickable(onClick = onToggleLike)
-                    .padding(vertical = 2.dp, horizontal = 2.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Icon(
-                    imageVector = if (isLiked) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
-                    contentDescription = "Suka",
-                    tint = if (isLiked) RedNormal else Neutral500,
-                    modifier = Modifier.size(18.dp)
-                )
-                Spacer(Modifier.width(6.dp))
-                Text(
-                    text = "${post.likesCount} Suka",
-                    fontFamily = PlusJakartaSansFamily,
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = if (isLiked) RedNormal else Neutral500
-                )
-            }
+            AnimatedLikeButton(
+                isLiked = isLiked,
+                count = post.likesCount,
+                suffix = " Suka",
+                iconSize = 18.dp,
+                fontSize = 13.sp,
+                onClick = onToggleLike
+            )
 
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(
@@ -697,6 +637,75 @@ private fun ThreadReplyItem(
             Spacer(Modifier.height(14.dp))
             if (!isLast) {
                 HorizontalDivider(color = Neutral200)
+            }
+        }
+    }
+}
+
+@Composable
+private fun ThreadReplyInputBar(
+    postId: String,
+    isSubmitting: Boolean,
+    onSendReply: (String, () -> Unit) -> Unit
+) {
+    var replyText by rememberSaveable(postId) { mutableStateOf("") }
+    val canSend = replyText.isNotBlank() && !isSubmitting
+    val sendBgColor by animateColorAsState(
+        targetValue = if (canSend) BlueDark else Neutral400,
+        animationSpec = tween(durationMillis = 180),
+        label = "replySendBg"
+    )
+    val sendScale by animateFloatAsState(
+        targetValue = if (canSend) 1f else 0.94f,
+        animationSpec = tween(durationMillis = 160),
+        label = "replySendScale"
+    )
+
+    Column(modifier = Modifier.fillMaxWidth()) {
+        HorizontalDivider(color = Neutral200)
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(NeutralWhite)
+                .padding(horizontal = 18.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            CommunityMultilineInput(
+                value = replyText,
+                onValueChange = { if (it.length <= 600) replyText = it },
+                placeholder = "Tulis balasan atau tips prompt...",
+                modifier = Modifier.weight(1f),
+                containerColor = Neutral100,
+                textColor = Neutral900,
+                fontSize = 13.5.sp,
+                lineHeight = 19.sp,
+                minHeight = 46.dp,
+                maxLines = 3,
+                horizontalPadding = 14.dp,
+                verticalPadding = 12.dp
+            )
+
+            Box(
+                modifier = Modifier
+                    .size(44.dp)
+                    .graphicsLayer {
+                        scaleX = sendScale
+                        scaleY = sendScale
+                    }
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(sendBgColor)
+                    .clickable(enabled = canSend) {
+                        onSendReply(replyText) { replyText = "" }
+                    },
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    painter = painterResource(id = R.drawable.ic_send_horizontal),
+                    contentDescription = "Kirim Balasan",
+                    tint = NeutralWhite,
+                    modifier = Modifier.size(18.dp)
+                )
             }
         }
     }

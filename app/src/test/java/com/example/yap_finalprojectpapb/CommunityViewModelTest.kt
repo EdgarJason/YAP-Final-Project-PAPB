@@ -245,4 +245,45 @@ class CommunityViewModelTest {
         assertFalse(vm.uiState.value.isRepliesRefreshing)
         assertEquals(listOf("rep-1"), vm.uiState.value.replies.map { it.id })
     }
+
+    @Test
+    fun toggleLikeRollsBackOptimisticStateWhenRepositoryFails() {
+        val initialPost = CommunityPost(
+            id = "p1",
+            authorUid = "u1",
+            authorName = "Willy",
+            caption = "Test",
+            promptText = "Prompt",
+            likesCount = 1,
+            likedByUids = listOf("u1"),
+            createdAt = 100L
+        )
+        val failingRepo = object : CommunityRepository {
+            private val postsFlow = MutableStateFlow(listOf(initialPost))
+            override fun observePosts(): Flow<List<CommunityPost>> = postsFlow
+            override fun observeReplies(postId: String): Flow<List<CommunityReply>> = MutableStateFlow(emptyList())
+            override suspend fun fetchPosts(): List<CommunityPost> = postsFlow.value
+            override suspend fun fetchReplies(postId: String): List<CommunityReply> = emptyList()
+            override suspend fun createPost(
+                authorUid: String, authorName: String, authorPhotoUrl: String,
+                caption: String, promptText: String, allowRemix: Boolean
+            ): String = "id"
+            override suspend fun toggleLike(postId: String, uid: String) {
+                error("Network failure")
+            }
+            override suspend fun addReply(
+                postId: String, authorUid: String, authorName: String, authorPhotoUrl: String, text: String
+            ): String = "r1"
+            override suspend fun deletePost(postId: String) {}
+            override suspend fun deleteReply(postId: String, replyId: String) {}
+        }
+
+        val vm = CommunityViewModel(failingRepo, Dispatchers.Unconfined)
+        vm.toggleLike("p1", "u2")
+
+        val rolledBack = vm.uiState.value.posts.first()
+        assertEquals(1, rolledBack.likesCount)
+        assertEquals(listOf("u1"), rolledBack.likedByUids)
+        assertEquals("Network failure", vm.uiState.value.errorMessage)
+    }
 }

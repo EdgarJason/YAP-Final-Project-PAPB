@@ -289,11 +289,41 @@ class CommunityViewModel(
             _uiState.update { it.copy(errorMessage = "Silakan login untuk menyukai thread.") }
             return
         }
+        val previousPosts = _uiState.value.posts
+        val targetPost = previousPosts.find { it.id == postId }
+        if (targetPost != null) {
+            val nextLikes = if (targetPost.likedByUids.contains(uid)) {
+                targetPost.likedByUids.filterNot { it == uid }
+            } else {
+                targetPost.likedByUids + uid
+            }
+            _uiState.update { state ->
+                state.copy(
+                    posts = state.posts.map { post ->
+                        if (post.id == postId) {
+                            post.copy(likedByUids = nextLikes, likesCount = nextLikes.size)
+                        } else {
+                            post
+                        }
+                    }
+                )
+            }
+        }
         viewModelScope.launch(coroutineContext) {
             runCatching {
                 repository.toggleLike(postId, uid)
             }.onFailure { error ->
-                _uiState.update { it.copy(errorMessage = mapError(error)) }
+                _uiState.update { state ->
+                    val rolledBack = if (targetPost != null) {
+                        state.posts.map { post -> if (post.id == postId) targetPost else post }
+                    } else {
+                        state.posts
+                    }
+                    state.copy(
+                        posts = rolledBack,
+                        errorMessage = mapError(error)
+                    )
+                }
             }
         }
     }

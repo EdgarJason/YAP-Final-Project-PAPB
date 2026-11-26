@@ -2,17 +2,19 @@ package com.example.yap_finalprojectpapb.ui.screens
 
 import android.widget.Toast
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -27,10 +29,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowForward
-import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.ChatBubbleOutline
-import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
@@ -62,6 +62,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.yap_finalprojectpapb.R
 import com.example.yap_finalprojectpapb.domain.model.CommunityPost
+import com.example.yap_finalprojectpapb.ui.components.AnimatedLikeButton
 import com.example.yap_finalprojectpapb.ui.components.AppButton
 import com.example.yap_finalprojectpapb.ui.components.AppTextField
 import com.example.yap_finalprojectpapb.ui.components.MascotMood
@@ -83,6 +84,7 @@ import com.example.yap_finalprojectpapb.ui.viewmodels.AuthViewModel
 import com.example.yap_finalprojectpapb.ui.viewmodels.CommunityTab
 import com.example.yap_finalprojectpapb.ui.viewmodels.CommunityViewModel
 import com.google.firebase.auth.FirebaseAuth
+import kotlinx.coroutines.delay
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -199,32 +201,13 @@ fun CommunityScreen(
             HorizontalDivider(color = Neutral200)
 
             AnimatedVisibility(visible = showSearch) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 20.dp, vertical = 10.dp)
-                ) {
-                    AppTextField(
-                        value = uiState.searchQuery,
-                        onValueChange = communityViewModel::setSearchQuery,
-                        placeholder = "Cari prompt atau nama penulis...",
-                        trailingIcon = {
-                            if (uiState.searchQuery.isNotEmpty()) {
-                                IconButton(onClick = { communityViewModel.setSearchQuery("") }) {
-                                    Icon(
-                                        painter = painterResource(id = R.drawable.ic_x),
-                                        contentDescription = "Hapus pencarian",
-                                        tint = Neutral500,
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                }
-                            }
-                        }
-                    )
-                }
+                CommunitySearchBar(
+                    initialQuery = uiState.searchQuery,
+                    onQueryChange = communityViewModel::setSearchQuery
+                )
             }
 
-            // Underline Tab Bar (Terbaru | Populer | Promptku)
+            // Underline Tab Bar (Terbaru | Populer | Promptku) dengan transisi halus
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -233,6 +216,16 @@ fun CommunityScreen(
             ) {
                 CommunityTab.entries.forEach { tab ->
                     val selected = uiState.selectedTab == tab
+                    val labelColor by animateColorAsState(
+                        targetValue = if (selected) BlueDarker else Neutral500,
+                        animationSpec = tween(durationMillis = 200, easing = FastOutSlowInEasing),
+                        label = "tabLabelColor"
+                    )
+                    val indicatorWidth by animateDpAsState(
+                        targetValue = if (selected) 56.dp else 0.dp,
+                        animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing),
+                        label = "tabIndicatorWidth"
+                    )
                     Column(
                         modifier = Modifier
                             .clickable { communityViewModel.setTab(tab) }
@@ -244,15 +237,15 @@ fun CommunityScreen(
                             fontFamily = PlusJakartaSansFamily,
                             fontSize = 14.sp,
                             fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold,
-                            color = if (selected) BlueDarker else Neutral500
+                            color = labelColor
                         )
                         Spacer(Modifier.height(10.dp))
                         Box(
                             modifier = Modifier
                                 .height(2.5.dp)
-                                .width(58.dp)
+                                .width(indicatorWidth)
                                 .background(
-                                    color = if (selected) BlueNormal else NeutralWhite,
+                                    color = BlueNormal,
                                     shape = RoundedCornerShape(2.dp)
                                 )
                         )
@@ -337,22 +330,72 @@ fun CommunityScreen(
                             contentPadding = PaddingValues(horizontal = 20.dp, vertical = 4.dp)
                         ) {
                             items(visiblePosts, key = { it.id }) { post ->
-                                CommunityThreadRow(
-                                    post = post,
-                                    isLiked = currentUid != null && post.likedByUids.contains(currentUid),
-                                    onPostClick = { onPostClick(post.id) },
-                                    onLikeClick = {
-                                        communityViewModel.toggleLike(post.id, currentUid.orEmpty())
-                                    },
-                                    onTryPromptClick = { onTryPromptClick(post.promptText) }
-                                )
-                                HorizontalDivider(color = Neutral200)
+                                Column(modifier = Modifier.animateItem()) {
+                                    CommunityThreadRow(
+                                        post = post,
+                                        isLiked = currentUid != null && post.likedByUids.contains(currentUid),
+                                        onPostClick = { onPostClick(post.id) },
+                                        onLikeClick = {
+                                            communityViewModel.toggleLike(post.id, currentUid.orEmpty())
+                                        },
+                                        onTryPromptClick = { onTryPromptClick(post.promptText) }
+                                    )
+                                    HorizontalDivider(color = Neutral200)
+                                }
                             }
                         }
                     }
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun CommunitySearchBar(
+    initialQuery: String,
+    onQueryChange: (String) -> Unit
+) {
+    var localQuery by rememberSaveable { mutableStateOf(initialQuery) }
+
+    LaunchedEffect(initialQuery) {
+        if (initialQuery.isEmpty() && localQuery.isNotEmpty()) {
+            localQuery = ""
+        }
+    }
+
+    LaunchedEffect(localQuery) {
+        delay(120L)
+        onQueryChange(localQuery)
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 20.dp, vertical = 10.dp)
+    ) {
+        AppTextField(
+            value = localQuery,
+            onValueChange = { localQuery = it },
+            placeholder = "Cari prompt atau nama penulis...",
+            trailingIcon = {
+                if (localQuery.isNotEmpty()) {
+                    IconButton(
+                        onClick = {
+                            localQuery = ""
+                            onQueryChange("")
+                        }
+                    ) {
+                        Icon(
+                            painter = painterResource(id = R.drawable.ic_x),
+                            contentDescription = "Hapus pencarian",
+                            tint = Neutral500,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
+                }
+            }
+        )
     }
 }
 
@@ -368,15 +411,12 @@ private fun CommunityThreadRow(
         modifier = Modifier
             .fillMaxWidth()
             .clickable(onClick = onPostClick)
-            .padding(vertical = 14.dp)
-            .height(IntrinsicSize.Min),
+            .padding(vertical = 14.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        // Left Avatar + Thread hairline
+        // Left Avatar + lightweight Thread hairline
         Column(
-            modifier = Modifier
-                .width(40.dp)
-                .fillMaxHeight(),
+            modifier = Modifier.width(40.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             UserAvatar(
@@ -390,7 +430,7 @@ private fun CommunityThreadRow(
                     modifier = Modifier
                         .padding(top = 6.dp)
                         .width(2.dp)
-                        .weight(1f)
+                        .height(34.dp)
                         .background(Neutral200, RoundedCornerShape(2.dp))
                 )
             }
@@ -515,28 +555,11 @@ private fun CommunityThreadRow(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(20.dp)
             ) {
-                Row(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(8.dp))
-                        .clickable(onClick = onLikeClick)
-                        .padding(vertical = 2.dp, horizontal = 2.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Icon(
-                        imageVector = if (isLiked) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
-                        contentDescription = if (isLiked) "Batal suka" else "Suka",
-                        tint = if (isLiked) RedNormal else Neutral500,
-                        modifier = Modifier.size(17.dp)
-                    )
-                    Spacer(Modifier.width(5.dp))
-                    Text(
-                        text = "${post.likesCount}",
-                        fontFamily = PlusJakartaSansFamily,
-                        fontSize = 12.5.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = if (isLiked) RedNormal else Neutral500
-                    )
-                }
+                AnimatedLikeButton(
+                    isLiked = isLiked,
+                    count = post.likesCount,
+                    onClick = onLikeClick
+                )
 
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(
