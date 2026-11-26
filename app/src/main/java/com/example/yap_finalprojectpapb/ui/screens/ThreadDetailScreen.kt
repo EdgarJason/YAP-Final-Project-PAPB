@@ -89,7 +89,6 @@ import com.example.yap_finalprojectpapb.ui.theme.PlusJakartaSansFamily
 import com.example.yap_finalprojectpapb.ui.theme.RedNormal
 import com.example.yap_finalprojectpapb.ui.viewmodels.AuthViewModel
 import com.example.yap_finalprojectpapb.ui.viewmodels.CommunityViewModel
-import com.google.firebase.auth.FirebaseAuth
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -108,7 +107,7 @@ fun ThreadDetailScreen(
     val context = LocalContext.current
 
     val currentUid = authState.userProfile?.uid
-        ?: FirebaseAuth.getInstance().currentUser?.uid.orEmpty()
+        ?: authViewModel.currentUid.orEmpty()
     val currentName = authState.userProfile?.fullName?.takeIf { it.isNotBlank() } ?: "Pengguna YAP"
     val currentPhotoUrl = authState.userProfile?.photoUrl.orEmpty()
 
@@ -137,7 +136,6 @@ fun ThreadDetailScreen(
         color = NeutralWhite
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
-            // Topbar bersih tanpa pill
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -315,7 +313,6 @@ fun ThreadDetailScreen(
                     }
                 }
 
-                // Isolated Sticky Reply Bar so typing never recomposes the whole feed
                 ThreadReplyInputBar(
                     postId = post.id,
                     isSubmitting = uiState.isSubmitting,

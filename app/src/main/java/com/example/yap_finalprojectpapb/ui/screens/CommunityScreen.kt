@@ -83,7 +83,6 @@ import com.example.yap_finalprojectpapb.ui.theme.RedNormal
 import com.example.yap_finalprojectpapb.ui.viewmodels.AuthViewModel
 import com.example.yap_finalprojectpapb.ui.viewmodels.CommunityTab
 import com.example.yap_finalprojectpapb.ui.viewmodels.CommunityViewModel
-import com.google.firebase.auth.FirebaseAuth
 import kotlinx.coroutines.delay
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -101,7 +100,7 @@ fun CommunityScreen(
 ) {
     val uiState by communityViewModel.uiState.collectAsState()
     val authState by authViewModel.uiState.collectAsState()
-    val currentUid = authState.userProfile?.uid ?: FirebaseAuth.getInstance().currentUser?.uid
+    val currentUid = authState.userProfile?.uid ?: authViewModel.currentUid
     val context = LocalContext.current
 
     var showSearch by rememberSaveable { mutableStateOf(false) }
@@ -132,7 +131,6 @@ fun CommunityScreen(
         color = NeutralWhite
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
-            // Topbar bersih tanpa pill
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -207,7 +205,6 @@ fun CommunityScreen(
                 )
             }
 
-            // Underline Tab Bar (Terbaru | Populer | Promptku) dengan transisi halus
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -414,7 +411,6 @@ private fun CommunityThreadRow(
             .padding(vertical = 14.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        // Left Avatar + lightweight Thread hairline
         Column(
             modifier = Modifier.width(40.dp),
             horizontalAlignment = Alignment.CenterHorizontally
@@ -436,7 +432,6 @@ private fun CommunityThreadRow(
             }
         }
 
-        // Right Content
         Column(modifier = Modifier.weight(1f)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -474,7 +469,6 @@ private fun CommunityThreadRow(
 
             Spacer(Modifier.height(10.dp))
 
-            // Prompt Card
             Surface(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(16.dp),
@@ -550,7 +544,6 @@ private fun CommunityThreadRow(
 
             Spacer(Modifier.height(10.dp))
 
-            // Likes & Replies Row
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(20.dp)

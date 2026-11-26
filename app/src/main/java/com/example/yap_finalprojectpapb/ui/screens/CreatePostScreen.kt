@@ -62,7 +62,6 @@ import com.example.yap_finalprojectpapb.ui.theme.PlusJakartaSansFamily
 import com.example.yap_finalprojectpapb.ui.theme.RedNormal
 import com.example.yap_finalprojectpapb.ui.viewmodels.AuthViewModel
 import com.example.yap_finalprojectpapb.ui.viewmodels.CommunityViewModel
-import com.google.firebase.auth.FirebaseAuth
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -77,7 +76,7 @@ fun CreatePostScreen(
     val authState by authViewModel.uiState.collectAsState()
 
     val currentUid = authState.userProfile?.uid
-        ?: FirebaseAuth.getInstance().currentUser?.uid.orEmpty()
+        ?: authViewModel.currentUid.orEmpty()
     val userName = authState.userProfile?.fullName?.takeIf { it.isNotBlank() } ?: "Pengguna YAP"
     val photoUrl = authState.userProfile?.photoUrl.orEmpty()
 
@@ -100,7 +99,6 @@ fun CreatePostScreen(
         color = NeutralWhite
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
-            // Topbar bersih tanpa pill
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -260,7 +258,6 @@ private fun CreatePostFormContent(
                 .padding(horizontal = 20.dp, vertical = 18.dp),
             verticalArrangement = Arrangement.spacedBy(18.dp)
         ) {
-            // Author + Caption
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -297,7 +294,6 @@ private fun CreatePostFormContent(
                 }
             }
 
-            // Prompt Attachment Box
             Column {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -338,7 +334,6 @@ private fun CreatePostFormContent(
                 )
             }
 
-            // Remix Toggle
             Column {
                 HorizontalDivider(color = Neutral200)
                 Row(

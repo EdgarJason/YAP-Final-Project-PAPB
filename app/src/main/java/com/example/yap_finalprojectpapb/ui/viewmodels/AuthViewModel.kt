@@ -67,6 +67,9 @@ class AuthViewModel(
     )
     val uiState: StateFlow<AuthUiState> = _uiState.asStateFlow()
 
+    val currentUid: String?
+        get() = _uiState.value.userProfile?.uid ?: authRepository.currentUid
+
     private var pendingPassword: String = ""
     private var pendingOtpCode: String = ""
     private var pendingOtpExpiresAt: Long = 0L
