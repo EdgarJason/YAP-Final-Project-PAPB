@@ -39,6 +39,23 @@ import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withTimeoutOrNull
 
+internal fun shouldFallbackToGoogleWebFlow(errorMessage: String?): Boolean {
+    val msg = errorMessage.orEmpty().trim()
+    if (msg.isEmpty()) return true
+    val hasConfigFailureMarker = msg.contains("16") ||
+        msg.contains("28444") ||
+        msg.contains("reauth", ignoreCase = true) ||
+        msg.contains("developer console", ignoreCase = true) ||
+        msg.contains("no credentials", ignoreCase = true) ||
+        msg.contains("cannot find a matching", ignoreCase = true) ||
+        msg.contains("[")
+    if (hasConfigFailureMarker) return true
+    val isUserCancellation = msg.contains("cancel", ignoreCase = true) ||
+        msg.contains("dismiss", ignoreCase = true) ||
+        msg.contains("back", ignoreCase = true)
+    return !isUserCancellation
+}
+
 class AuthRepositoryImpl(
     private val auth: FirebaseAuth = FirebaseAuth.getInstance(),
     private val firestore: FirebaseFirestore = FirebaseFirestore.getInstance()
@@ -210,16 +227,11 @@ class AuthRepositoryImpl(
             }
         } catch (e: GetCredentialCancellationException) {
             Log.w(TAG, "CredentialManager cancelled/rejected: ${e.message}", e)
-            val msg = e.message.orEmpty()
-            if (msg.contains("16") || msg.contains("reauth", ignoreCase = true) || msg.contains("28444") || msg.contains("Developer console", ignoreCase = true)) {
-                throw IllegalStateException(
-                    "Penyedia Google belum aktif di Firebase Console (Authentication > Sign-in method) atau SHA-1 belum ditambahkan di Project Settings.",
-                    e
-                )
-            } else if (msg.contains("cancel", ignoreCase = true) && !msg.contains("[")) {
-                throw IllegalStateException("Login Google dibatalkan.", e)
+            if (shouldFallbackToGoogleWebFlow(e.message)) {
+                Log.w(TAG, "Falling back to Firebase OAuthProvider after CredentialManager rejection")
+                signInWithFirebaseGoogleWebFlow(context)
             } else {
-                throw IllegalStateException("Gagal masuk dengan Google: $msg", e)
+                throw IllegalStateException("Login Google dibatalkan.", e)
             }
         } catch (e: GetCredentialException) {
             Log.w(TAG, "CredentialManager failed: ${e.message}, falling back to Firebase OAuthProvider", e)
