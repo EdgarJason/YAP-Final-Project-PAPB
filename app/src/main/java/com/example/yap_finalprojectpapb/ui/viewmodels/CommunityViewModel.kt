@@ -168,6 +168,21 @@ class CommunityViewModel(
         _uiState.update { it.copy(errorMessage = null, successMessage = null) }
     }
 
+    fun onAuthSessionReset() {
+        repliesJob?.cancel()
+        _uiState.update {
+            it.copy(
+                selectedPostId = null,
+                replies = emptyList(),
+                isRepliesLoading = false,
+                draftPrompt = "",
+                errorMessage = null,
+                successMessage = null
+            )
+        }
+        observePosts()
+    }
+
     fun createPost(
         authorUid: String,
         authorName: String,

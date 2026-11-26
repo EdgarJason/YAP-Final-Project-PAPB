@@ -103,6 +103,12 @@ fun CommunityScreen(
         communityViewModel.clearFeedback()
     }
 
+    LaunchedEffect(currentUid) {
+        if (!currentUid.isNullOrBlank() && uiState.errorMessage != null) {
+            communityViewModel.retryObservePosts()
+        }
+    }
+
     val visiblePosts = remember(
         uiState.posts,
         uiState.selectedTab,

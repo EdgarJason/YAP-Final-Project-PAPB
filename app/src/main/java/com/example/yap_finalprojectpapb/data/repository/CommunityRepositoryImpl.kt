@@ -3,16 +3,20 @@ package com.example.yap_finalprojectpapb.data.repository
 import com.example.yap_finalprojectpapb.domain.model.CommunityPost
 import com.example.yap_finalprojectpapb.domain.model.CommunityReply
 import com.example.yap_finalprojectpapb.domain.repository.CommunityRepository
+import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.ListenerRegistration
 import com.google.firebase.firestore.Query
+import com.google.firebase.firestore.QuerySnapshot
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.tasks.await
 
 class CommunityRepositoryImpl(
-    private val firestore: FirebaseFirestore = FirebaseFirestore.getInstance()
+    private val firestore: FirebaseFirestore = FirebaseFirestore.getInstance(),
+    private val auth: FirebaseAuth = FirebaseAuth.getInstance()
 ) : CommunityRepository {
 
     companion object {
@@ -24,47 +28,81 @@ class CommunityRepositoryImpl(
         private const val MAX_PHOTO_URL_LENGTH = 80_000
     }
 
-    override fun observePosts(): Flow<List<CommunityPost>> = callbackFlow {
-        val registration = firestore.collection(POSTS_COLLECTION)
-            .orderBy("createdAt", Query.Direction.DESCENDING)
-            .addSnapshotListener { snapshot, error ->
-                if (error != null) {
-                    close(error)
-                    return@addSnapshotListener
-                }
-                val posts = snapshot?.documents
-                    ?.mapNotNull { it.toCommunityPost() }
-                    .orEmpty()
-                trySend(posts)
+    override fun observePosts(): Flow<List<CommunityPost>> =
+        observeQueryWithAuth(
+            queryProvider = {
+                firestore.collection(POSTS_COLLECTION)
+                    .orderBy("createdAt", Query.Direction.DESCENDING)
+            },
+            mapper = { snapshot ->
+                snapshot.documents.mapNotNull { it.toCommunityPost() }
             }
+        )
 
-        awaitClose { registration.remove() }
-    }
-
-    override fun observeReplies(postId: String): Flow<List<CommunityReply>> = callbackFlow {
+    override fun observeReplies(postId: String): Flow<List<CommunityReply>> {
         val cleanPostId = postId.trim()
         if (cleanPostId.isEmpty()) {
-            trySend(emptyList())
-            awaitClose {}
-            return@callbackFlow
+            return callbackFlow {
+                trySend(emptyList())
+                awaitClose {}
+            }
         }
+        return observeQueryWithAuth(
+            queryProvider = {
+                firestore.collection(POSTS_COLLECTION)
+                    .document(cleanPostId)
+                    .collection(REPLIES_SUBCOLLECTION)
+                    .orderBy("createdAt", Query.Direction.ASCENDING)
+            },
+            mapper = { snapshot ->
+                snapshot.documents.mapNotNull { it.toCommunityReply(cleanPostId) }
+            }
+        )
+    }
 
-        val registration = firestore.collection(POSTS_COLLECTION)
-            .document(cleanPostId)
-            .collection(REPLIES_SUBCOLLECTION)
-            .orderBy("createdAt", Query.Direction.ASCENDING)
-            .addSnapshotListener { snapshot, error ->
-                if (error != null) {
-                    close(error)
-                    return@addSnapshotListener
-                }
-                val replies = snapshot?.documents
-                    ?.mapNotNull { it.toCommunityReply(cleanPostId) }
-                    .orEmpty()
-                trySend(replies)
+    private fun <T> observeQueryWithAuth(
+        queryProvider: () -> Query,
+        mapper: (QuerySnapshot) -> List<T>
+    ): Flow<List<T>> = callbackFlow {
+        var firestoreListener: ListenerRegistration? = null
+        var activeUid: String? = null
+
+        val authListener = FirebaseAuth.AuthStateListener { firebaseAuth ->
+            val currentUser = firebaseAuth.currentUser
+            if (currentUser == null) {
+                firestoreListener?.remove()
+                firestoreListener = null
+                activeUid = null
+                trySend(emptyList())
+                return@AuthStateListener
             }
 
-        awaitClose { registration.remove() }
+            if (activeUid == currentUser.uid && firestoreListener != null) {
+                return@AuthStateListener
+            }
+
+            firestoreListener?.remove()
+            activeUid = currentUser.uid
+            firestoreListener = queryProvider().addSnapshotListener { snapshot, error ->
+                if (error != null) {
+                    // Ignore transient PERMISSION_DENIED during logout/account-switch teardown
+                    if (firebaseAuth.currentUser == null) {
+                        trySend(emptyList())
+                    } else {
+                        close(error)
+                    }
+                    return@addSnapshotListener
+                }
+                val mapped = snapshot?.let(mapper).orEmpty()
+                trySend(mapped)
+            }
+        }
+
+        auth.addAuthStateListener(authListener)
+        awaitClose {
+            firestoreListener?.remove()
+            auth.removeAuthStateListener(authListener)
+        }
     }
 
     override suspend fun createPost(

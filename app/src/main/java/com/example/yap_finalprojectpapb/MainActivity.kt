@@ -155,6 +155,7 @@ fun MainAppContent() {
                         onSwitchAccountClick = {
                             authViewModel.logout {
                                 studioViewModel.reset()
+                                communityViewModel.onAuthSessionReset()
                                 navController.navigate(Routes.WELCOME) {
                                     popUpTo(0) { inclusive = true }
                                 }
@@ -291,6 +292,7 @@ fun MainAppContent() {
                         onChangePasswordClick = { navController.navigate(Routes.CHANGE_PASSWORD) },
                         onLogoutClick = {
                             studioViewModel.reset()
+                            communityViewModel.onAuthSessionReset()
                             navController.navigate(Routes.WELCOME) {
                                 popUpTo(0) { inclusive = true }
                             }
@@ -304,6 +306,7 @@ fun MainAppContent() {
                         onBackClick = { navController.popBackStack() },
                         onDeleteClick = {
                             studioViewModel.reset()
+                            communityViewModel.onAuthSessionReset()
                             navController.navigate(Routes.WELCOME) {
                                 popUpTo(0) { inclusive = true }
                             }
