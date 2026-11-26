@@ -5,6 +5,8 @@ import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.yap_finalprojectpapb.data.*
+import com.example.yap_finalprojectpapb.data.notification.AndroidBuildNotifier
+import com.example.yap_finalprojectpapb.domain.repository.BuildNotifier
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -29,7 +31,16 @@ data class StudioUiState(
     val downloadingTurnId: String? = null
 )
 
-class StudioViewModel(application: Application) : AndroidViewModel(application) {
+class StudioViewModel(
+    application: Application,
+    private val notifier: BuildNotifier
+) : AndroidViewModel(application) {
+
+    constructor(application: Application) : this(
+        application = application,
+        notifier = AndroidBuildNotifier(application)
+    )
+
     private val settingsStore = GatewaySettingsStore(application)
     private val store = StudioConversationStore(application)
     private val apkGateway = ApkBuildGateway(settingsStore)
@@ -40,6 +51,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     private var downloadRequest: Job? = null
 
     init {
+        notifier.ensureChannel()
         val saved = store.load()
         mutableState.value = StudioUiState(conversations = saved.conversations)
         openConversation(saved.activeId, saved.activeTurnId)
@@ -120,7 +132,12 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                     when (job.status) {
                         "ready", "awaiting_answer", "responded" -> {
                             publish(state.value.copy(loading = false))
-                            if (job.status == "ready") loadPreview()
+                            if (job.status == "ready") {
+                                loadPreview()
+                                notifier.notifyBuildReady(turn.prompt)
+                            } else if (job.status == "awaiting_answer") {
+                                notifier.notifyAwaitingAnswer(turn.prompt)
+                            }
                             return@launch
                         }
                         "failed" -> error("Tugas gagal di worker Muse. Kamu bisa mencoba lagi.")
@@ -135,10 +152,15 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                 throw cancelled
             } catch (error: Exception) {
                 currentCoroutineContext().ensureActive()
+                val errMsg = if (error is IllegalStateException) {
+                    error.message ?: "Tugas gagal."
+                } else {
+                    "Tidak dapat menghubungi layanan YAP. Coba lagi untuk melanjutkan tugas yang sama."
+                }
+                notifier.notifyBuildFailed(turn.prompt, errMsg)
                 publish(state.value.copy(
                     loading = false,
-                    error = if (error is IllegalStateException) error.message
-                        else "Tidak dapat menghubungi layanan YAP. Coba lagi untuk melanjutkan tugas yang sama."
+                    error = errMsg
                 ))
             }
         }

@@ -2,11 +2,15 @@ package com.example.yap_finalprojectpapb.ui.screens
 
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import android.Manifest
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.content.pm.PackageManager
+import android.os.Build
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
+import androidx.core.content.ContextCompat
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -53,6 +57,7 @@ import com.example.yap_finalprojectpapb.ui.components.AppButtonColorStyle
 import com.example.yap_finalprojectpapb.ui.components.AppButtonVariant
 import com.example.yap_finalprojectpapb.ui.components.AppTextField
 import com.example.yap_finalprojectpapb.ui.components.MascotMood
+import com.example.yap_finalprojectpapb.ui.components.UserAvatar
 import com.example.yap_finalprojectpapb.ui.components.YapMascot
 import com.example.yap_finalprojectpapb.ui.theme.*
 import com.example.yap_finalprojectpapb.ui.viewmodels.AuthViewModel
@@ -117,6 +122,19 @@ fun ChatStudioScreen(
     val focus = LocalFocusManager.current
     val requester = remember { FocusRequester() }
     val context = LocalContext.current
+
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { _ -> }
+
+    LaunchedEffect(Unit) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) !=
+            PackageManager.PERMISSION_GRANTED
+        ) {
+            notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
+    }
 
     val startNew = {
         input = ""
@@ -299,32 +317,12 @@ fun ChatStudioScreen(
                                     .padding(horizontal = 16.dp, vertical = 14.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(44.dp)
-                                        .clip(CircleShape)
-                                        .background(BlueLight),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    if (photoUrl.isNotBlank()) {
-                                        AsyncImage(
-                                            model = photoUrl,
-                                            contentDescription = "Foto Profil $userName",
-                                            contentScale = ContentScale.Crop,
-                                            modifier = Modifier
-                                                .fillMaxSize()
-                                                .clip(CircleShape)
-                                        )
-                                    } else {
-                                        Text(
-                                            text = initials,
-                                            fontFamily = PlusJakartaSansFamily,
-                                            fontSize = 16.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            color = BlueNormal
-                                        )
-                                    }
-                                }
+                                UserAvatar(
+                                    photoUrl = photoUrl,
+                                    name = userName,
+                                    size = 44.dp,
+                                    fontSize = 16.sp
+                                )
 
                                 Spacer(Modifier.width(12.dp))
 
