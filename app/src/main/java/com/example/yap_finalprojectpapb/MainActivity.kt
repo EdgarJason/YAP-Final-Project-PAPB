@@ -1,7 +1,7 @@
 package com.example.yap_finalprojectpapb
 
 import android.os.Bundle
-import androidx.activity.ComponentActivity
+import androidx.fragment.app.FragmentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.animation.AnimatedContentTransitionScope
@@ -38,6 +38,7 @@ import com.example.yap_finalprojectpapb.ui.components.AppUpdateDialog
 import com.example.yap_finalprojectpapb.ui.components.OfflineBanner
 import com.example.yap_finalprojectpapb.ui.screens.APISettingsScreen
 import com.example.yap_finalprojectpapb.ui.screens.AllSetScreen
+import com.example.yap_finalprojectpapb.ui.screens.BiometricLockScreen
 import com.example.yap_finalprojectpapb.ui.screens.ChangeEmailScreen
 import com.example.yap_finalprojectpapb.ui.screens.ChangeNameScreen
 import com.example.yap_finalprojectpapb.ui.screens.ChangePasswordScreen
@@ -78,7 +79,7 @@ object Routes {
     const val CODE_VIEWER = "code_viewer"
 }
 
-class MainActivity : ComponentActivity() {
+class MainActivity : FragmentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         installSplashScreen()
         super.onCreate(savedInstanceState)
@@ -116,6 +117,7 @@ fun MainAppContent() {
     }
 
     val authViewModel: AuthViewModel = viewModel()
+    val authState by authViewModel.uiState.collectAsState()
 
     Scaffold(
         modifier = Modifier
@@ -134,6 +136,22 @@ fun MainAppContent() {
                     .fillMaxWidth()
                     .weight(1f)
             ) {
+                if (!isInspection && authState.isLoggedIn && authState.isAppLocked) {
+                    BiometricLockScreen(
+                        userEmail = authState.userProfile?.email.orEmpty(),
+                        errorMessage = authState.errorMessage,
+                        onUnlockSuccess = authViewModel::unlockApp,
+                        onBiometricError = authViewModel::reportBiometricError,
+                        onSwitchAccountClick = {
+                            authViewModel.logout {
+                                studioViewModel.reset()
+                                navController.navigate(Routes.WELCOME) {
+                                    popUpTo(0) { inclusive = true }
+                                }
+                            }
+                        }
+                    )
+                } else {
                 NavHost(
                     navController = navController,
                     startDestination = startDest,
@@ -286,6 +304,7 @@ fun MainAppContent() {
                 composable(Routes.CHAT_STUDIO) {
                     ChatStudioScreen(
                         studioViewModel = studioViewModel,
+                        authViewModel = authViewModel,
                         onMenuClick = { navController.navigate(Routes.CHAT_HISTORY) },
                         onApiSettingsClick = { navController.navigate(Routes.API_SETTINGS) },
                         onUpdateClick = { showUpdates = true },
@@ -325,6 +344,7 @@ fun MainAppContent() {
                     CodeViewerScreen(
                         onBackClick = { navController.popBackStack() }
                     )
+                }
                 }
             }
         }

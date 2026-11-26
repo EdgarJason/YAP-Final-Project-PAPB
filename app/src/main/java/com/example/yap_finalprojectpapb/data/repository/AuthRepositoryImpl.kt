@@ -356,6 +356,27 @@ class AuthRepositoryImpl(
         }
     }
 
+    override suspend fun updatePhotoUrl(photoUrl: String): UserProfile {
+        val user = auth.currentUser ?: error("Sesi login tidak ditemukan.")
+        return try {
+            val now = System.currentTimeMillis()
+            withTimeoutOrNull(6_000L) {
+                firestore.collection(USERS_COLLECTION).document(user.uid)
+                    .set(
+                        mapOf(
+                            "uid" to user.uid,
+                            "photoUrl" to photoUrl,
+                            "updatedAt" to now
+                        ),
+                        SetOptions.merge()
+                    ).await()
+            } ?: error("Waktu simpan foto profil habis. Periksa koneksi internet kamu.")
+            getUserProfile() ?: user.toFallbackProfile().copy(photoUrl = photoUrl)
+        } catch (e: Exception) {
+            throw IllegalStateException(mapFirebaseError(e), e)
+        }
+    }
+
     override suspend fun changeEmail(newEmail: String, currentPassword: String?) {
         val trimmedEmail = newEmail.trim()
         require(trimmedEmail.isNotEmpty() && trimmedEmail.contains("@")) {

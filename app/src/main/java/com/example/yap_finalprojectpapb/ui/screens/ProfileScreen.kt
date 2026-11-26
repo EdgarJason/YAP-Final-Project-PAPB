@@ -1,11 +1,15 @@
 package com.example.yap_finalprojectpapb.ui.screens
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -25,13 +29,23 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Fingerprint
+import androidx.compose.material.icons.outlined.PhotoCamera
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.ui.platform.LocalContext
+import com.example.yap_finalprojectpapb.data.security.BiometricPromptHelper
+import com.example.yap_finalprojectpapb.data.security.BiometricStatus
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -45,7 +59,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
@@ -57,12 +70,12 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
-import coil.compose.AsyncImage
 import com.example.yap_finalprojectpapb.R
 import com.example.yap_finalprojectpapb.ui.components.AppButton
 import com.example.yap_finalprojectpapb.ui.components.AppButtonColorStyle
 import com.example.yap_finalprojectpapb.ui.components.AppButtonVariant
 import com.example.yap_finalprojectpapb.ui.components.AppTextField
+import com.example.yap_finalprojectpapb.ui.components.UserAvatar
 import com.example.yap_finalprojectpapb.ui.theme.BlueDark
 import com.example.yap_finalprojectpapb.ui.theme.BlueDarker
 import com.example.yap_finalprojectpapb.ui.theme.BlueLight
@@ -94,9 +107,21 @@ fun ProfileScreen(
     onDeleteAccountClick: () -> Unit = {}
 ) {
     val authState by authViewModel.uiState.collectAsState()
+    val context = LocalContext.current
+
+    val photoPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        uri?.let { authViewModel.updateProfilePhoto(it) }
+    }
+
+    var showQuickLoginPasswordDialog by rememberSaveable { mutableStateOf(false) }
+    var quickLoginPasswordInput by rememberSaveable { mutableStateOf("") }
+    var showQuickLoginPass by rememberSaveable { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
         authViewModel.refreshProfile()
+        authViewModel.refreshBiometricState()
     }
 
     val displayName = authState.userProfile?.fullName?.takeIf { it.isNotBlank() } ?: "Pengguna YAP"
@@ -112,6 +137,9 @@ fun ProfileScreen(
         isLoading = authState.isLoading,
         errorMessage = authState.errorMessage,
         successMessage = authState.successMessage,
+        biometricStatus = authState.biometricStatus,
+        isAppLockEnabled = authState.isAppLockEnabled,
+        isQuickLoginEnabled = authState.isQuickLoginEnabled,
         onClearFeedback = authViewModel::clearFeedback,
         onBackClick = {
             authViewModel.clearFeedback()
@@ -135,6 +163,44 @@ fun ProfileScreen(
                 onSuccess = onDone
             )
         },
+        onPickPhotoClick = {
+            authViewModel.clearFeedback()
+            photoPicker.launch(
+                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+            )
+        },
+        onRemoveCustomPhotoClick = authViewModel::removeProfilePhoto,
+        onToggleAppLock = { enable ->
+            authViewModel.clearFeedback()
+            if (enable) {
+                BiometricPromptHelper.authenticate(
+                    context = context,
+                    title = "Aktifkan Kunci Aplikasi",
+                    subtitle = "Konfirmasi sidik jari untuk mengaktifkan kunci aplikasi",
+                    onSuccess = { authViewModel.setAppLockEnabled(true) },
+                    onError = { authViewModel.reportBiometricError(it) }
+                )
+            } else {
+                authViewModel.setAppLockEnabled(false)
+            }
+        },
+        onToggleQuickLogin = { enable ->
+            authViewModel.clearFeedback()
+            if (!enable) {
+                authViewModel.disableQuickLogin()
+            } else if (authViewModel.hasSessionPasswordForQuickLogin()) {
+                BiometricPromptHelper.authenticate(
+                    context = context,
+                    title = "Aktifkan Login Sidik Jari",
+                    subtitle = "Konfirmasi sidik jari untuk mengaktifkan login cepat",
+                    onSuccess = { authViewModel.enableQuickLogin() },
+                    onError = { authViewModel.reportBiometricError(it) }
+                )
+            } else {
+                quickLoginPasswordInput = ""
+                showQuickLoginPasswordDialog = true
+            }
+        },
         onLogoutClick = {
             authViewModel.logout(onSuccess = onLogoutClick)
         },
@@ -143,6 +209,76 @@ fun ProfileScreen(
             onDeleteAccountClick()
         }
     )
+
+    if (showQuickLoginPasswordDialog) {
+        AlertDialog(
+            onDismissRequest = { showQuickLoginPasswordDialog = false },
+            containerColor = NeutralWhite,
+            title = {
+                Text(
+                    text = "Konfirmasi Password",
+                    fontFamily = PlusJakartaSansFamily,
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = BlueDarker
+                )
+            },
+            text = {
+                Column {
+                    Text(
+                        text = "Masukkan password akun saat ini agar kredensial bisa disimpan aman dengan enkripsi sidik jari.",
+                        fontFamily = PlusJakartaSansFamily,
+                        fontSize = 13.sp,
+                        color = Neutral500
+                    )
+                    Spacer(modifier = Modifier.height(12.dp))
+                    PasswordInlineField(
+                        label = "Password Saat Ini",
+                        value = quickLoginPasswordInput,
+                        placeholder = "Masukkan password",
+                        visible = showQuickLoginPass,
+                        onToggleVisibility = { showQuickLoginPass = !showQuickLoginPass },
+                        onValueChange = { quickLoginPasswordInput = it },
+                        imeAction = ImeAction.Done
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = quickLoginPasswordInput.isNotEmpty() && !authState.isLoading,
+                    onClick = {
+                        val entered = quickLoginPasswordInput
+                        showQuickLoginPasswordDialog = false
+                        BiometricPromptHelper.authenticate(
+                            context = context,
+                            title = "Aktifkan Login Sidik Jari",
+                            subtitle = "Verifikasi sidik jari untuk menyimpan akses cepat",
+                            onSuccess = {
+                                authViewModel.enableQuickLogin(confirmPassword = entered)
+                            },
+                            onError = { authViewModel.reportBiometricError(it) }
+                        )
+                    }
+                ) {
+                    Text(
+                        text = "Verifikasi & Aktifkan",
+                        fontFamily = PlusJakartaSansFamily,
+                        fontWeight = FontWeight.Bold,
+                        color = BlueNormal
+                    )
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showQuickLoginPasswordDialog = false }) {
+                    Text(
+                        text = "Batal",
+                        fontFamily = PlusJakartaSansFamily,
+                        color = Neutral500
+                    )
+                }
+            }
+        )
+    }
 }
 
 @Composable
@@ -154,11 +290,18 @@ fun ViewProfileContent(
     isLoading: Boolean = false,
     errorMessage: String? = null,
     successMessage: String? = null,
+    biometricStatus: BiometricStatus = BiometricStatus.UNAVAILABLE,
+    isAppLockEnabled: Boolean = false,
+    isQuickLoginEnabled: Boolean = false,
     onClearFeedback: () -> Unit = {},
     onBackClick: () -> Unit = {},
     onSaveName: (String, () -> Unit) -> Unit = { _, _ -> },
     onSaveEmail: (String, String, () -> Unit) -> Unit = { _, _, _ -> },
     onSavePassword: (String, String, String, () -> Unit) -> Unit = { _, _, _, _ -> },
+    onPickPhotoClick: () -> Unit = {},
+    onRemoveCustomPhotoClick: () -> Unit = {},
+    onToggleAppLock: (Boolean) -> Unit = {},
+    onToggleQuickLogin: (Boolean) -> Unit = {},
     onLogoutClick: () -> Unit = {},
     onDeleteAccountClick: () -> Unit = {}
 ) {
@@ -255,30 +398,33 @@ fun ViewProfileContent(
 
                 Spacer(modifier = Modifier.height(16.dp))
 
-                // Avatar: Foto Profil Google asli jika ada, fallback ke Inisial
+                // Avatar: Foto Profil Kustom / Google dengan ikon kamera edit
                 Box(
-                    modifier = Modifier
-                        .size(100.dp)
-                        .clip(CircleShape)
-                        .background(BlueLight),
+                    modifier = Modifier.size(104.dp),
                     contentAlignment = Alignment.Center
                 ) {
-                    if (photoUrl.isNotBlank()) {
-                        AsyncImage(
-                            model = photoUrl,
-                            contentDescription = "Foto Profil $name",
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .clip(CircleShape)
-                        )
-                    } else {
-                        Text(
-                            text = initials,
-                            fontFamily = PlusJakartaSansFamily,
-                            fontSize = 32.sp,
-                            fontWeight = FontWeight.ExtraBold,
-                            color = BlueNormal
+                    UserAvatar(
+                        photoUrl = photoUrl,
+                        name = name,
+                        size = 100.dp,
+                        fontSize = 32.sp,
+                        modifier = Modifier.clickable(enabled = !isLoading) { onPickPhotoClick() }
+                    )
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.BottomEnd)
+                            .size(32.dp)
+                            .clip(CircleShape)
+                            .background(BlueNormal)
+                            .border(2.dp, NeutralWhite, CircleShape)
+                            .clickable(enabled = !isLoading) { onPickPhotoClick() },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.PhotoCamera,
+                            contentDescription = "Ubah Foto Profil",
+                            tint = NeutralWhite,
+                            modifier = Modifier.size(16.dp)
                         )
                     }
                 }
@@ -302,6 +448,20 @@ fun ViewProfileContent(
                     fontWeight = FontWeight.Medium,
                     color = Neutral900
                 )
+
+                if (photoUrl.startsWith("data:image/")) {
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(
+                        text = "Hapus foto profil",
+                        fontFamily = PlusJakartaSansFamily,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = RedNormal,
+                        modifier = Modifier.clickable(enabled = !isLoading) {
+                            onRemoveCustomPhotoClick()
+                        }
+                    )
+                }
 
                 Spacer(modifier = Modifier.height(24.dp))
 
@@ -624,6 +784,20 @@ fun ViewProfileContent(
                     }
                 }
 
+                if (biometricStatus != BiometricStatus.NO_HARDWARE) {
+                    Spacer(modifier = Modifier.height(16.dp))
+
+                    BiometricSecurityCard(
+                        biometricStatus = biometricStatus,
+                        hasPassword = hasPassword,
+                        isAppLockEnabled = isAppLockEnabled,
+                        isQuickLoginEnabled = isQuickLoginEnabled,
+                        isLoading = isLoading,
+                        onToggleAppLock = onToggleAppLock,
+                        onToggleQuickLogin = onToggleQuickLogin
+                    )
+                }
+
                 Spacer(modifier = Modifier.height(24.dp))
             }
 
@@ -814,6 +988,138 @@ private fun InlineSaveCancelRow(
                 fontSize = 13.sp,
                 fontWeight = FontWeight.SemiBold
             )
+        }
+    }
+}
+
+@Composable
+private fun BiometricSecurityCard(
+    biometricStatus: BiometricStatus,
+    hasPassword: Boolean,
+    isAppLockEnabled: Boolean,
+    isQuickLoginEnabled: Boolean,
+    isLoading: Boolean,
+    onToggleAppLock: (Boolean) -> Unit,
+    onToggleQuickLogin: (Boolean) -> Unit
+) {
+    val isAvailable = biometricStatus == BiometricStatus.AVAILABLE
+    Surface(
+        color = BlueLight.copy(alpha = 0.65f),
+        shape = RoundedCornerShape(16.dp),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.Fingerprint,
+                    contentDescription = "Keamanan Sidik Jari",
+                    tint = BlueDarker,
+                    modifier = Modifier.size(22.dp)
+                )
+                Column {
+                    Text(
+                        text = "Keamanan Sidik Jari",
+                        fontFamily = PlusJakartaSansFamily,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = BlueDarker
+                    )
+                    if (biometricStatus == BiometricStatus.NOT_ENROLLED) {
+                        Text(
+                            text = "Belum ada sidik jari terdaftar di pengaturan HP.",
+                            fontFamily = PlusJakartaSansFamily,
+                            fontSize = 12.sp,
+                            color = Neutral500
+                        )
+                    } else if (!isAvailable) {
+                        Text(
+                            text = "Biometrik perangkat sedang tidak tersedia.",
+                            fontFamily = PlusJakartaSansFamily,
+                            fontSize = 12.sp,
+                            color = Neutral500
+                        )
+                    }
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                    Text(
+                        text = "Kunci Aplikasi (App Lock)",
+                        fontFamily = PlusJakartaSansFamily,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = Neutral900
+                    )
+                    Text(
+                        text = "Minta sidik jari saat membuka aplikasi",
+                        fontFamily = PlusJakartaSansFamily,
+                        fontSize = 12.sp,
+                        color = Neutral500
+                    )
+                }
+                Switch(
+                    checked = isAppLockEnabled,
+                    onCheckedChange = onToggleAppLock,
+                    enabled = isAvailable && !isLoading,
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = NeutralWhite,
+                        checkedTrackColor = BlueNormal
+                    )
+                )
+            }
+
+            if (hasPassword) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                        Text(
+                            text = "Login Cepat Sidik Jari",
+                            fontFamily = PlusJakartaSansFamily,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = Neutral900
+                        )
+                        Text(
+                            text = "Masuk cepat di halaman Login setelah logout",
+                            fontFamily = PlusJakartaSansFamily,
+                            fontSize = 12.sp,
+                            color = Neutral500
+                        )
+                    }
+                    Switch(
+                        checked = isQuickLoginEnabled,
+                        onCheckedChange = onToggleQuickLogin,
+                        enabled = isAvailable && !isLoading,
+                        colors = SwitchDefaults.colors(
+                            checkedThumbColor = NeutralWhite,
+                            checkedTrackColor = BlueNormal
+                        )
+                    )
+                }
+            } else {
+                Text(
+                    text = "Akun Google menggunakan App Lock; Login Cepat khusus akun Email & Password.",
+                    fontFamily = PlusJakartaSansFamily,
+                    fontSize = 12.sp,
+                    color = Neutral500
+                )
+            }
         }
     }
 }

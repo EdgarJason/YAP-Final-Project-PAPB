@@ -1,11 +1,19 @@
 package com.example.yap_finalprojectpapb.ui.viewmodels
 
+import android.app.Application
 import android.content.Context
-import androidx.lifecycle.ViewModel
+import android.net.Uri
+import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.yap_finalprojectpapb.data.media.AndroidProfilePhotoProcessor
 import com.example.yap_finalprojectpapb.data.repository.AuthRepositoryImpl
+import com.example.yap_finalprojectpapb.data.security.AndroidBiometricStore
+import com.example.yap_finalprojectpapb.data.security.BiometricPromptHelper
+import com.example.yap_finalprojectpapb.data.security.BiometricStatus
 import com.example.yap_finalprojectpapb.domain.model.UserProfile
 import com.example.yap_finalprojectpapb.domain.repository.AuthRepository
+import com.example.yap_finalprojectpapb.domain.repository.BiometricStore
+import com.example.yap_finalprojectpapb.domain.repository.ProfilePhotoProcessor
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -22,15 +30,37 @@ data class AuthUiState(
     val errorMessage: String? = null,
     val successMessage: String? = null,
     val pendingEmail: String = "",
-    val otpCooldownSeconds: Int = 0
-)
+    val otpCooldownSeconds: Int = 0,
+    val biometricStatus: BiometricStatus = BiometricStatus.UNAVAILABLE,
+    val isQuickLoginEnabled: Boolean = false,
+    val isAppLockEnabled: Boolean = false,
+    val hasSavedBiometricCredentials: Boolean = false,
+    val savedBiometricEmail: String = "",
+    val isAppLocked: Boolean = false
+) {
+    val canUseBiometricQuickLogin: Boolean
+        get() = biometricStatus == BiometricStatus.AVAILABLE &&
+            isQuickLoginEnabled &&
+            hasSavedBiometricCredentials
+}
 
 class AuthViewModel(
-    private val authRepository: AuthRepository
-) : ViewModel() {
+    application: Application,
+    private val authRepository: AuthRepository,
+    private val biometricStore: BiometricStore,
+    private val profilePhotoProcessor: ProfilePhotoProcessor = AndroidProfilePhotoProcessor(application),
+    private val biometricStatusProvider: () -> BiometricStatus = {
+        BiometricPromptHelper.checkStatus(application)
+    }
+) : AndroidViewModel(application) {
 
-    // Explicit no-arg constructor required by ViewModelProvider.NewInstanceFactory
-    constructor() : this(AuthRepositoryImpl())
+    // Explicit 1-arg constructor required by ViewModelProvider.AndroidViewModelFactory
+    constructor(application: Application) : this(
+        application = application,
+        authRepository = AuthRepositoryImpl(),
+        biometricStore = AndroidBiometricStore(application),
+        profilePhotoProcessor = AndroidProfilePhotoProcessor(application)
+    )
 
     private val _uiState = MutableStateFlow(
         AuthUiState(isLoggedIn = authRepository.isLoggedIn)
@@ -41,8 +71,23 @@ class AuthViewModel(
     private var pendingOtpCode: String = ""
     private var pendingOtpExpiresAt: Long = 0L
     private var otpCooldownJob: Job? = null
+    private var sessionPassword: String? = null
 
     init {
+        val status = biometricStatusProvider()
+        val appLockOn = biometricStore.isAppLockEnabled()
+        val shouldLock = authRepository.isLoggedIn && appLockOn && status == BiometricStatus.AVAILABLE
+        _uiState.update {
+            it.copy(
+                biometricStatus = status,
+                isQuickLoginEnabled = biometricStore.isQuickLoginEnabled(),
+                isAppLockEnabled = appLockOn,
+                hasSavedBiometricCredentials = biometricStore.hasSavedCredentials(),
+                savedBiometricEmail = biometricStore.getSavedEmail().orEmpty(),
+                isAppLocked = shouldLock
+            )
+        }
+
         viewModelScope.launch {
             authRepository.observeUserProfile().collectLatest { profile ->
                 _uiState.update {
@@ -69,6 +114,154 @@ class AuthViewModel(
         }
     }
 
+    fun refreshBiometricState() {
+        val status = biometricStatusProvider()
+        _uiState.update {
+            it.copy(
+                biometricStatus = status,
+                isQuickLoginEnabled = biometricStore.isQuickLoginEnabled(),
+                isAppLockEnabled = biometricStore.isAppLockEnabled(),
+                hasSavedBiometricCredentials = biometricStore.hasSavedCredentials(),
+                savedBiometricEmail = biometricStore.getSavedEmail().orEmpty()
+            )
+        }
+    }
+
+    fun unlockApp() {
+        _uiState.update { it.copy(isAppLocked = false, errorMessage = null) }
+    }
+
+    fun setAppLockEnabled(enabled: Boolean) {
+        biometricStore.setAppLockEnabled(enabled)
+        _uiState.update {
+            it.copy(
+                isAppLockEnabled = enabled,
+                isAppLocked = false,
+                errorMessage = null,
+                successMessage = if (enabled) {
+                    "Kunci sidik jari aplikasi diaktifkan."
+                } else {
+                    "Kunci sidik jari aplikasi dimatikan."
+                }
+            )
+        }
+    }
+
+    fun hasSessionPasswordForQuickLogin(): Boolean {
+        val currentEmail = _uiState.value.userProfile?.email.orEmpty()
+        return !sessionPassword.isNullOrEmpty() ||
+            (biometricStore.hasSavedCredentials() &&
+                biometricStore.getSavedEmail()?.equals(currentEmail, ignoreCase = true) == true)
+    }
+
+    fun enableQuickLogin(
+        confirmPassword: String? = null,
+        onSuccess: () -> Unit = {}
+    ) {
+        if (_uiState.value.isLoading) return
+        val email = _uiState.value.userProfile?.email?.trim().orEmpty()
+        if (email.isEmpty()) {
+            _uiState.update { it.copy(errorMessage = "Email akun tidak ditemukan.") }
+            return
+        }
+
+        if (!confirmPassword.isNullOrEmpty()) {
+            _uiState.update { it.copy(isLoading = true, errorMessage = null, successMessage = null) }
+            viewModelScope.launch {
+                try {
+                    authRepository.loginWithEmail(email, confirmPassword)
+                    sessionPassword = confirmPassword
+                    biometricStore.saveCredentials(email, confirmPassword)
+                    _uiState.update {
+                        it.copy(
+                            isLoading = false,
+                            isQuickLoginEnabled = true,
+                            hasSavedBiometricCredentials = true,
+                            savedBiometricEmail = email,
+                            errorMessage = null,
+                            successMessage = "Login cepat sidik jari diaktifkan."
+                        )
+                    }
+                    onSuccess()
+                } catch (e: Exception) {
+                    _uiState.update {
+                        it.copy(
+                            isLoading = false,
+                            errorMessage = e.message ?: "Password konfirmasi tidak valid."
+                        )
+                    }
+                }
+            }
+            return
+        }
+
+        val activePassword = sessionPassword
+        if (!activePassword.isNullOrEmpty()) {
+            biometricStore.saveCredentials(email, activePassword)
+            _uiState.update {
+                it.copy(
+                    isQuickLoginEnabled = true,
+                    hasSavedBiometricCredentials = true,
+                    savedBiometricEmail = email,
+                    errorMessage = null,
+                    successMessage = "Login cepat sidik jari diaktifkan."
+                )
+            }
+            onSuccess()
+            return
+        }
+
+        if (biometricStore.hasSavedCredentials() &&
+            biometricStore.getSavedEmail()?.equals(email, ignoreCase = true) == true
+        ) {
+            biometricStore.setQuickLoginEnabled(true)
+            _uiState.update {
+                it.copy(
+                    isQuickLoginEnabled = true,
+                    hasSavedBiometricCredentials = true,
+                    savedBiometricEmail = email,
+                    errorMessage = null,
+                    successMessage = "Login cepat sidik jari diaktifkan."
+                )
+            }
+            onSuccess()
+            return
+        }
+
+        _uiState.update {
+            it.copy(errorMessage = "Masukkan password saat ini untuk mengaktifkan login sidik jari.")
+        }
+    }
+
+    fun disableQuickLogin() {
+        biometricStore.clearCredentials()
+        _uiState.update {
+            it.copy(
+                isQuickLoginEnabled = false,
+                hasSavedBiometricCredentials = false,
+                savedBiometricEmail = "",
+                errorMessage = null,
+                successMessage = "Login cepat sidik jari dimatikan."
+            )
+        }
+    }
+
+    fun loginWithBiometric(onSuccess: () -> Unit) {
+        val creds = biometricStore.loadCredentials()
+        if (creds == null) {
+            refreshBiometricState()
+            _uiState.update {
+                it.copy(errorMessage = "Data login sidik jari tidak ditemukan. Silakan masuk dengan email & password.")
+            }
+            return
+        }
+        loginWithEmail(creds.email, creds.password, onSuccess = onSuccess)
+    }
+
+    fun reportBiometricError(message: String) {
+        _uiState.update { it.copy(errorMessage = message) }
+    }
+
     fun registerWithEmail(
         email: String,
         password: String,
@@ -89,10 +282,12 @@ class AuthViewModel(
                     email = trimmedEmail,
                     password = password
                 )
+                sessionPassword = password
                 _uiState.update {
                     it.copy(
                         isLoading = false,
                         isLoggedIn = true,
+                        isAppLocked = false,
                         userProfile = profile,
                         errorMessage = null
                     )
@@ -213,6 +408,7 @@ class AuthViewModel(
                     email = email,
                     password = password
                 )
+                sessionPassword = password
                 pendingPassword = ""
                 pendingOtpCode = ""
                 pendingOtpExpiresAt = 0L
@@ -221,6 +417,7 @@ class AuthViewModel(
                     it.copy(
                         isLoading = false,
                         isLoggedIn = true,
+                        isAppLocked = false,
                         userProfile = profile,
                         pendingEmail = "",
                         otpCooldownSeconds = 0,
@@ -265,14 +462,20 @@ class AuthViewModel(
         viewModelScope.launch {
             try {
                 val profile = authRepository.loginWithEmail(trimmedEmail, password)
+                sessionPassword = password
+                if (biometricStore.isQuickLoginEnabled()) {
+                    runCatching { biometricStore.saveCredentials(trimmedEmail, password) }
+                }
                 _uiState.update {
                     it.copy(
                         isLoading = false,
                         isLoggedIn = true,
+                        isAppLocked = false,
                         userProfile = profile,
                         errorMessage = null
                     )
                 }
+                refreshBiometricState()
                 onSuccess()
             } catch (e: Exception) {
                 _uiState.update {
@@ -294,10 +497,12 @@ class AuthViewModel(
         viewModelScope.launch {
             try {
                 val profile = authRepository.signInWithGoogle(context)
+                sessionPassword = null
                 _uiState.update {
                     it.copy(
                         isLoading = false,
                         isLoggedIn = true,
+                        isAppLocked = false,
                         userProfile = profile,
                         errorMessage = null
                     )
@@ -379,6 +584,55 @@ class AuthViewModel(
         }
     }
 
+    fun updateProfilePhoto(uri: Uri) {
+        if (_uiState.value.isLoading) return
+        _uiState.update { it.copy(isLoading = true, errorMessage = null, successMessage = null) }
+        viewModelScope.launch {
+            try {
+                val dataUri = profilePhotoProcessor.processImageToDataUri(uri)
+                val updated = authRepository.updatePhotoUrl(dataUri)
+                _uiState.update {
+                    it.copy(
+                        isLoading = false,
+                        userProfile = updated,
+                        successMessage = "Foto profil berhasil diperbarui."
+                    )
+                }
+            } catch (e: Exception) {
+                _uiState.update {
+                    it.copy(
+                        isLoading = false,
+                        errorMessage = e.message ?: "Gagal mengunggah foto profil."
+                    )
+                }
+            }
+        }
+    }
+
+    fun removeProfilePhoto() {
+        if (_uiState.value.isLoading) return
+        _uiState.update { it.copy(isLoading = true, errorMessage = null, successMessage = null) }
+        viewModelScope.launch {
+            try {
+                val updated = authRepository.updatePhotoUrl("")
+                _uiState.update {
+                    it.copy(
+                        isLoading = false,
+                        userProfile = updated,
+                        successMessage = "Foto profil kustom dihapus."
+                    )
+                }
+            } catch (e: Exception) {
+                _uiState.update {
+                    it.copy(
+                        isLoading = false,
+                        errorMessage = e.message ?: "Gagal menghapus foto profil."
+                    )
+                }
+            }
+        }
+    }
+
     fun changeEmail(
         newEmail: String,
         currentPassword: String? = null,
@@ -437,6 +691,11 @@ class AuthViewModel(
         viewModelScope.launch {
             try {
                 authRepository.changePassword(currentPassword, newPassword)
+                sessionPassword = newPassword
+                val currentEmail = _uiState.value.userProfile?.email.orEmpty()
+                if (biometricStore.isQuickLoginEnabled() && currentEmail.isNotBlank()) {
+                    runCatching { biometricStore.saveCredentials(currentEmail, newPassword) }
+                }
                 _uiState.update {
                     it.copy(
                         isLoading = false,
@@ -464,13 +723,17 @@ class AuthViewModel(
         viewModelScope.launch {
             try {
                 authRepository.deleteAccount(password)
+                sessionPassword = null
+                biometricStore.clearAll()
                 _uiState.update {
                     it.copy(
                         isLoading = false,
                         isLoggedIn = false,
+                        isAppLocked = false,
                         userProfile = null
                     )
                 }
+                refreshBiometricState()
                 onSuccess()
             } catch (e: Exception) {
                 _uiState.update {
@@ -485,8 +748,19 @@ class AuthViewModel(
 
     fun logout(onSuccess: () -> Unit = {}) {
         authRepository.logout()
+        sessionPassword = null
+        val status = biometricStatusProvider()
         _uiState.update {
-            AuthUiState(isLoggedIn = false, userProfile = null)
+            AuthUiState(
+                isLoggedIn = false,
+                userProfile = null,
+                isAppLocked = false,
+                biometricStatus = status,
+                isQuickLoginEnabled = biometricStore.isQuickLoginEnabled(),
+                isAppLockEnabled = biometricStore.isAppLockEnabled(),
+                hasSavedBiometricCredentials = biometricStore.hasSavedCredentials(),
+                savedBiometricEmail = biometricStore.getSavedEmail().orEmpty()
+            )
         }
         onSuccess()
     }
