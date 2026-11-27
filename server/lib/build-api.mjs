@@ -18,6 +18,7 @@ const UUID_SEGMENT = '[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{1
 
 export function createBuildApi({ repository, env = process.env, now = Date.now } = {}) {
   const signalSecret = env.YAP_SIGNAL_SECRET || '';
+  const attachmentsEnabled = env.YAP_ATTACHMENTS_ENABLED === '1';
   const matches = (actual, token) => {
     const a = createHash('sha256').update(actual || '').digest();
     const b = createHash('sha256').update(`Bearer ${token}`).digest();
@@ -68,6 +69,7 @@ export function createBuildApi({ repository, env = process.env, now = Date.now }
           artifactTransfer: 'signed-storage',
           preview: 'inline-json',
           maxApkBytes: LIMITS.maxApkBytes,
+          ...(attachmentsEnabled && { maxAttachmentBytes: LIMITS.maxAttachmentBytes }),
         },
       };
     }
@@ -88,8 +90,9 @@ export function createBuildApi({ repository, env = process.env, now = Date.now }
     if (method === 'POST' && rawPath === '/api/build') {
       const { ownerHash, admin } = requireUser(headers);
       const data = validateSubmit(body);
+      if (data.attachment && !attachmentsEnabled) throw unprocessable('Gateway ini belum menerima lampiran.');
       const requestHash = canonicalRequestHash({ id: data.id, ownerHash, ...data });
-      const { job, created } = await repository.create({ ...data, ownerHash, requestHash });
+      const { job, created } = await repository.create({ ...data, ownerHash, requestHash, attachmentsEnabled });
       return { status: created ? 202 : 200, body: publicJob(job) };
     }
 
@@ -113,18 +116,27 @@ export function createBuildApi({ repository, env = process.env, now = Date.now }
           responseMode: job.responseMode || 'apk', lease: job.lease,
           leaseExpiresAt: job.leaseExpiresAt ? new Date(job.leaseExpiresAt).toISOString() : null,
           clarifications: job.clarifications || [], protocolVersion: LIMITS.protocolVersion,
+          ...(job.hasAttachment && { hasAttachment: true }),
           claimRequestId, ...(replayed ? { replayed: true } : {}),
         },
       };
     }
 
-    const match = new RegExp(`^/api/build/(${UUID_SEGMENT})(?:/(apk|result|fail|question|answer|message|preview|metadata|renew|download))?$`).exec(rawPath);
+    const match = new RegExp(`^/api/build/(${UUID_SEGMENT})(?:/(apk|result|fail|question|answer|message|preview|metadata|renew|download|attachment))?$`).exec(rawPath);
     const prepareMatch = new RegExp(`^/api/build/(${UUID_SEGMENT})/artifacts/prepare$`).exec(rawPath);
     if (!match && !prepareMatch) {
       throw new ApiError(404, 'Endpoint tidak ditemukan.');
     }
     const id = (match || prepareMatch)[1];
     const action = match ? match[2] : 'prepare';
+
+    if (method === 'GET' && action === 'attachment') {
+      requireWorker(headers);
+      const lease = requireUuid(leaseHeader(headers), 'Lease');
+      const attachment = await repository.getAttachment({ jobId: id, lease });
+      if (!attachment) throw notFound('Lampiran tidak ditemukan atau lease sudah berakhir.');
+      return { status: 200, body: attachment };
+    }
 
     if (method === 'GET' && !action) {
       const { ownerHash, admin } = requireUser(headers);

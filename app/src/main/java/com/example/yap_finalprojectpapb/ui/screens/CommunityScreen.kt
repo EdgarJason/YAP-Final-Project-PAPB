@@ -523,7 +523,7 @@ private fun CommunityThreadRow(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text(
-                                    text = "Coba di Studio",
+                                    text = "Buat ulang di Studio",
                                     fontFamily = PlusJakartaSansFamily,
                                     fontSize = 12.5.sp,
                                     fontWeight = FontWeight.Bold,
@@ -532,7 +532,7 @@ private fun CommunityThreadRow(
                                 Spacer(Modifier.width(4.dp))
                                 Icon(
                                     imageVector = Icons.AutoMirrored.Outlined.ArrowForward,
-                                    contentDescription = "Coba di Studio",
+                                    contentDescription = null,
                                     tint = BlueDark,
                                     modifier = Modifier.size(14.dp)
                                 )

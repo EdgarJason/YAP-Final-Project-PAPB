@@ -305,8 +305,28 @@ cmd_finalize() { # finalize ID LEASE FILE.apk [APP_NAME]
   printf '%s\n' "$response"
 }
 
+cmd_attachment() {
+  require_id_lease "$1" "$2"
+  umask 077
+  request --header "X-YAP-Lease: $2" "$base/api/build/$1/attachment" |
+    python3 -c '
+import base64
+import json
+import pathlib
+import sys
+
+attachment = json.load(sys.stdin)
+path = pathlib.Path(sys.argv[1])
+data = base64.b64decode(attachment["base64"], validate=True)
+with path.open("xb") as file:
+    file.write(data)
+print(json.dumps({"path": str(path), "name": attachment["name"], "mimeType": attachment["mimeType"]}))
+' "$3"
+}
+
 case "${1:-}" in
   claim)   [[ "$#" -le 2 ]] || exit 2; cmd_claim "${2:-new}" ;;
+  attachment) [[ "$#" -eq 4 ]] || exit 2; cmd_attachment "$2" "$3" "$4" ;;
   renew)   [[ "$#" -eq 3 ]] || exit 2; cmd_renew "$2" "$3" ;;
   resume)  cmd_claim reuse ;;
   prepare) [[ "$#" -ge 4 && "$#" -le 5 ]] || exit 2; cmd_prepare "$2" "$3" "$4" "${5:-apk}" ;;
@@ -320,6 +340,6 @@ case "${1:-}" in
     [[ "$#" -eq 3 ]] || exit 2
     cmd_mutation fail "$2" "$3" "build_failed" errorCode ;;
   *)
-    echo 'Usage: worker-v2.sh claim [new|reuse] | resume | renew ID LEASE | prepare ID LEASE FILE [apk|source] | upload ID FILE | finalize ID LEASE FILE [APP_NAME] | question ID LEASE TEXT | message ID LEASE TEXT | metadata ID LEASE APP_NAME | fail ID LEASE' >&2
+    echo 'Usage: worker-v2.sh claim [new|reuse] | resume | attachment ID LEASE FILE | renew ID LEASE | prepare ID LEASE FILE [apk|source] | upload ID FILE | finalize ID LEASE FILE [APP_NAME] | question ID LEASE TEXT | message ID LEASE TEXT | metadata ID LEASE APP_NAME | fail ID LEASE' >&2
     exit 2 ;;
 esac

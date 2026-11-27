@@ -41,6 +41,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
@@ -82,6 +83,7 @@ import com.example.yap_finalprojectpapb.ui.theme.Neutral100
 import com.example.yap_finalprojectpapb.ui.theme.Neutral200
 import com.example.yap_finalprojectpapb.ui.theme.Neutral400
 import com.example.yap_finalprojectpapb.ui.theme.Neutral500
+import com.example.yap_finalprojectpapb.ui.theme.Neutral600
 import com.example.yap_finalprojectpapb.ui.theme.Neutral700
 import com.example.yap_finalprojectpapb.ui.theme.Neutral900
 import com.example.yap_finalprojectpapb.ui.theme.NeutralWhite
@@ -498,8 +500,10 @@ private fun ThreadMainPostSection(
 
                 if (post.allowRemix) {
                     Spacer(Modifier.height(12.dp))
+                    Text("Post ini membagikan prompt. Studio akan membuat aplikasi baru dari prompt ini.",
+                        style = MaterialTheme.typography.bodySmall, color = Neutral600)
                     AppButton(
-                        text = "Coba Prompt Ini di Studio",
+                        text = "Buat ulang di Studio",
                         onClick = onTryPrompt,
                         leadingIcon = {
                             Icon(

@@ -1,14 +1,14 @@
 package com.example.yap_finalprojectpapb.data.repository
 
-import android.app.Activity
 import android.content.Context
-import android.content.ContextWrapper
 import android.util.Log
 import androidx.credentials.CredentialManager
 import androidx.credentials.CustomCredential
 import androidx.credentials.GetCredentialRequest
 import androidx.credentials.exceptions.GetCredentialCancellationException
 import androidx.credentials.exceptions.GetCredentialException
+import androidx.credentials.exceptions.NoCredentialException
+import com.example.yap_finalprojectpapb.R
 import com.example.yap_finalprojectpapb.domain.model.UserProfile
 import com.example.yap_finalprojectpapb.domain.repository.AuthRepository
 import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
@@ -22,7 +22,7 @@ import com.google.firebase.auth.FirebaseAuthUserCollisionException
 import com.google.firebase.auth.FirebaseAuthWeakPasswordException
 import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.auth.GoogleAuthProvider
-import com.google.firebase.auth.OAuthProvider
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.buildJsonObject
@@ -46,7 +46,6 @@ class AuthRepositoryImpl(
 
     companion object {
         private const val TAG = "AuthRepositoryImpl"
-        const val WEB_CLIENT_ID = "967814301003-hjnv6oncdqhcq3ugg5p5m73cjsc0bbdb.apps.googleusercontent.com"
         private const val USERS_COLLECTION = "users"
         private const val EMAILJS_ENDPOINT = "https://api.emailjs.com/api/v1.0/email/send"
         const val EMAILJS_SERVICE_ID = "service_dgdau5d"
@@ -184,7 +183,7 @@ class AuthRepositoryImpl(
     override suspend fun signInWithGoogle(context: Context): UserProfile {
         return try {
             val credentialManager = CredentialManager.create(context)
-            val signInWithGoogleOption = GetSignInWithGoogleOption.Builder(WEB_CLIENT_ID)
+            val signInWithGoogleOption = GetSignInWithGoogleOption.Builder(context.getString(R.string.default_web_client_id))
                 .build()
 
             val request = GetCredentialRequest.Builder()
@@ -197,61 +196,34 @@ class AuthRepositoryImpl(
             )
 
             val credential = result.credential
-            if (credential is CustomCredential &&
-                credential.type == GoogleIdTokenCredential.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL
-            ) {
-                val googleIdTokenCredential = GoogleIdTokenCredential.createFrom(credential.data)
-                val firebaseCredential = GoogleAuthProvider.getCredential(googleIdTokenCredential.idToken, null)
-                val authResult = auth.signInWithCredential(firebaseCredential).await()
-                val user = authResult.user ?: error("Gagal masuk dengan akun Google.")
-                ensureFirestoreProfile(user)
-            } else {
-                signInWithFirebaseGoogleWebFlow(context)
+            check(credential is CustomCredential && credential.type == GoogleIdTokenCredential.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL) {
+                "Perangkat tidak mengembalikan kredensial Google yang didukung."
             }
+            val googleIdTokenCredential = GoogleIdTokenCredential.createFrom(credential.data)
+            val firebaseCredential = GoogleAuthProvider.getCredential(googleIdTokenCredential.idToken, null)
+            val authResult = auth.signInWithCredential(firebaseCredential).await()
+            val user = authResult.user ?: error("Gagal masuk dengan akun Google.")
+            ensureFirestoreProfile(user)
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: GetCredentialCancellationException) {
-            Log.w(TAG, "CredentialManager cancelled/rejected: ${e.message}", e)
             val msg = e.message.orEmpty()
-            if (msg.contains("16") || msg.contains("reauth", ignoreCase = true) || msg.contains("28444") || msg.contains("Developer console", ignoreCase = true)) {
+            if (msg.contains("reauth", ignoreCase = true) || msg.contains("28444") || msg.contains("Developer console", ignoreCase = true)) {
                 throw IllegalStateException(
-                    "Penyedia Google belum aktif di Firebase Console (Authentication > Sign-in method) atau SHA-1 belum ditambahkan di Project Settings.",
+                    "Google menolak verifikasi aplikasi. Hubungi pengelola YAP untuk memeriksa konfigurasi login.",
                     e
                 )
-            } else if (msg.contains("cancel", ignoreCase = true) && !msg.contains("[")) {
-                throw IllegalStateException("Login Google dibatalkan.", e)
-            } else {
-                throw IllegalStateException("Gagal masuk dengan Google: $msg", e)
             }
+            throw IllegalStateException("Login Google dibatalkan.", e)
+        } catch (e: NoCredentialException) {
+            throw IllegalStateException("Akun Google tidak tersedia untuk login. Tambahkan akun Google di perangkat atau masuk lewat email.", e)
         } catch (e: GetCredentialException) {
-            Log.w(TAG, "CredentialManager failed: ${e.message}, falling back to Firebase OAuthProvider", e)
-            signInWithFirebaseGoogleWebFlow(context)
+            Log.w(TAG, "Google credential unavailable: ${e.type}")
+            throw IllegalStateException("Login Google belum bisa diproses. Coba lagi atau masuk lewat email.", e)
         } catch (e: Exception) {
             Log.e(TAG, "Google sign-in error: ${e.message}", e)
             throw IllegalStateException(mapFirebaseError(e), e)
         }
-    }
-
-    private suspend fun signInWithFirebaseGoogleWebFlow(context: Context): UserProfile {
-        val activity = context.findActivity()
-            ?: throw IllegalStateException("Tidak dapat membuka halaman login Google.")
-        return try {
-            val provider = OAuthProvider.newBuilder("google.com")
-                .addCustomParameter("prompt", "select_account")
-                .setScopes(listOf("email", "profile"))
-                .build()
-
-            val authResult = auth.startActivityForSignInWithProvider(activity, provider).await()
-            val user = authResult.user ?: error("Gagal masuk dengan akun Google.")
-            ensureFirestoreProfile(user)
-        } catch (e: Exception) {
-            Log.e(TAG, "Firebase OAuthProvider google.com error: ${e.message}", e)
-            throw IllegalStateException(mapFirebaseError(e), e)
-        }
-    }
-
-    private tailrec fun Context.findActivity(): Activity? = when (this) {
-        is Activity -> this
-        is ContextWrapper -> baseContext.findActivity()
-        else -> null
     }
 
     override suspend fun sendEmailOtp(email: String, otpCode: String) {

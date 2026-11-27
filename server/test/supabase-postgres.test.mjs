@@ -1,5 +1,5 @@
 // Supabase Postgres regression tests — REAL PostgreSQL only, loopback.
-// Runs migrations 0001 -> 0002 -> 0003 on TWO databases:
+// Runs migrations 0001 through 0004 on TWO databases:
 //   yap_cloud_test1 — pgcrypto in the default (public) schema
 //   yap_cloud_test2 — pgcrypto pre-installed in the `extensions` schema
 // (the layout Supabase uses; the original migration failed there).
@@ -91,7 +91,7 @@ function setupDb(db) {
     psql(db.name, `CREATE SCHEMA IF NOT EXISTS extensions;
       CREATE EXTENSION IF NOT EXISTS pgcrypto WITH SCHEMA extensions;`);
   }
-  for (const file of ['0001_init.sql', '0002_rpc.sql', '0003_storage.sql']) {
+  for (const file of ['0001_init.sql', '0002_rpc.sql', '0003_storage.sql', '0004_attachments.sql']) {
     psqlFile(db.name, join(MIGRATIONS, file));
   }
 }
@@ -159,6 +159,26 @@ describe('Supabase Postgres (PostgreSQL nyata, loopback)', { skip: !PG_AVAILABLE
         const otherOwner = createJob(db.name, { id, owner: ownerHash('b') });
         assert.equal(otherOwner.ok, false);
         assert.equal(otherOwner.status, 404);
+      });
+
+      test('lampiran mengikuti lease aktif dan perubahan payload ditolak saat retry', () => {
+        const id = randomUUID();
+        const attachment = { name: 'brief.txt', mimeType: 'text/plain', base64: 'SGFsbw==' };
+        const base = [id, ownerHash('attachment'), 'Baca lampiran', '', 'chat'];
+        const create = value => rpc(db.name, 'yap_create_job_with_attachment', [...base, JSON.stringify(value)]);
+        assert.equal(create(attachment).created, true);
+        assert.equal(create(attachment).created, false);
+        assert.equal(create({ ...attachment, base64: 'YQ==' }).status, 409);
+        assert.equal(rpc(db.name, 'yap_create_job_with_attachment', [...base, null]).status, 409);
+        const claim = claimJob(db.name);
+        assert.equal(claim.job.id, id);
+        assert.equal(claim.job.has_attachment, true);
+        assert.equal(claim.job.payload, undefined);
+        const lookup = lease => psql(db.name, `select yap_get_job_attachment(${lit(id)}, ${lit(lease)})`);
+        assert.equal(lookup(randomUUID()), '');
+        assert.deepEqual(JSON.parse(lookup(claim.job.lease_id)), attachment);
+        expireLease(db.name, id);
+        assert.equal(lookup(claim.job.lease_id), '');
       });
 
       test('kuota harian: 5 build per owner, ke-6 ditolak 429', () => {

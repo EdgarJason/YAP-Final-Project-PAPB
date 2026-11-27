@@ -67,6 +67,7 @@ export function createSupabaseRepository({
     ownerHash: row.owner_hash,
     prompt: row.prompt,
     context: row.context || '',
+    hasAttachment: row.has_attachment === true,
     responseMode: row.response_mode || 'apk',
     status: row.status,
     created: row.created_at ? Date.parse(row.created_at) : 0,
@@ -133,16 +134,22 @@ export function createSupabaseRepository({
     kind: 'supabase',
     bucket,
 
-    async create({ id, ownerHash, prompt, context, responseMode }) {
-      const data = unwrap(await rpc('yap_create_job', {
+    async create({ id, ownerHash, prompt, context, responseMode, attachment, attachmentsEnabled }) {
+      const functionName = attachmentsEnabled ? 'yap_create_job_with_attachment' : 'yap_create_job';
+      const data = unwrap(await rpc(functionName, {
         p_id: id, p_owner_hash: ownerHash, p_prompt: prompt,
         p_context: context || '', p_response_mode: responseMode,
-      }), 'yap_create_job');
+        ...(attachmentsEnabled && { p_attachment: attachment ?? null }),
+      }), functionName);
       return { job: fromRow(data.job), created: data.created };
     },
 
     async get(id) {
       return fromRow(await getJobRow(id));
+    },
+
+    async getAttachment({ jobId, lease }) {
+      return await rpc('yap_get_job_attachment', { p_id: jobId, p_lease: lease });
     },
 
     async signal() {

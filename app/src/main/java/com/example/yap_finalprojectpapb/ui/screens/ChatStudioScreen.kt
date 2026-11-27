@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowForward
@@ -30,18 +31,22 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -52,6 +57,8 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import coil.compose.AsyncImage
 import com.example.yap_finalprojectpapb.R
+import com.example.yap_finalprojectpapb.data.StudioAttachment
+import com.example.yap_finalprojectpapb.data.appendStudioDictation
 import com.example.yap_finalprojectpapb.ui.components.AppButton
 import com.example.yap_finalprojectpapb.ui.components.AppButtonColorStyle
 import com.example.yap_finalprojectpapb.ui.components.AppButtonVariant
@@ -89,6 +96,11 @@ fun ChatStudioScreen(
 
     var tab by rememberSaveable(generation.conversationId) { mutableIntStateOf(0) }
     var input by rememberSaveable(generation.conversationId) { mutableStateOf("") }
+    var attachment by rememberSaveable(generation.conversationId, stateSaver = listSaver<StudioAttachment?, String>(
+        save = { if (it == null) emptyList() else listOf(it.id, it.name, it.mimeType) },
+        restore = { if (it.size == 3) StudioAttachment(it[0], it[1], it[2]) else null }
+    )) { mutableStateOf<StudioAttachment?>(null) }
+    var attachmentBusy by remember(generation.conversationId) { mutableStateOf(false) }
     val previewHtml = generation.previewHtml
     val submitted = generation.prompt
     var downloadTurnId by rememberSaveable { mutableStateOf<String?>(null) }
@@ -140,6 +152,8 @@ fun ChatStudioScreen(
 
     val startNew = {
         input = ""
+        attachment?.file(context)?.delete()
+        attachment = null
         studioViewModel.reset()
         tab = 0
         selectedFile = "index.html"
@@ -603,6 +617,10 @@ fun ChatStudioScreen(
                                             ) {
                                                 Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
                                                     Text(turn.prompt, fontFamily = PlusJakartaSansFamily, fontSize = 15.sp, color = NeutralWhite, fontWeight = FontWeight.Normal)
+                                                    turn.attachment?.let {
+                                                        Text(it.name, fontFamily = PlusJakartaSansFamily, fontSize = 12.sp,
+                                                            color = NeutralWhite, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                                    }
                                                 }
                                             }
 
@@ -611,6 +629,8 @@ fun ChatStudioScreen(
                                             GenerationStatus(
                                                 state = if (turn.id == generation.activeTurnId) generation else StudioUiState(
                                                     prompt = turn.prompt, apk = turn.apk, reply = turn.reply, error = turn.error,
+                                                    loading = turn.error == null && turn.reply == null &&
+                                                        (turn.apk == null || turn.apk.status in listOf("queued", "building")),
                                                     downloading = generation.downloading && generation.downloadingTurnId == turn.id,
                                                     downloadMessage = generation.downloadMessage.takeIf { generation.downloadingTurnId == turn.id }
                                                 ),
@@ -622,7 +642,11 @@ fun ChatStudioScreen(
                                                     saveApk.launch("${filename.ifBlank { "Aplikasi" }}.apk")
                                                 },
                                                 onPreview = { studioViewModel.loadPreview(turn.id); tab = 1 },
-                                                onSharePrompt = { onSharePromptClick(turn.prompt) }
+                                                onSharePrompt = { onSharePromptClick(turn.prompt) },
+                                                onAnswer = if (turn.id != generation.activeTurnId && turn.apk?.status == "awaiting_answer") ({
+                                                    studioViewModel.openConversation(generation.conversationId, turn.id)
+                                                    requester.requestFocus()
+                                                }) else null
                                             )
                                             Spacer(Modifier.height(20.dp))
                                         }
@@ -914,34 +938,82 @@ fun ChatStudioScreen(
 
                     if (tab == 0) {
                         Spacer(Modifier.height(12.dp))
-
-                        // Input Bar (Placeholder: "Tulis ide kamu disini!", Multiline Membesar ke Bawah)
-                        AppTextField(
-                            value = input,
-                            onValueChange = { if (it.length <= inputLimit) input = it },
-                            placeholder = if (awaitingAnswer) "Jawab pertanyaan AI..." else "Tulis ide kamu disini!",
-                            singleLine = false,
-                            maxLines = 5,
-                            focusRequester = requester,
-                            trailingIcon = {
-                                Icon(
-                                    painter = painterResource(id = R.drawable.ic_send_horizontal),
-                                    contentDescription = "Send",
-                                    tint = if (input.isNotBlank() && !generation.loading) BlueNormal else Neutral400,
-                                    modifier = Modifier
-                                        .size(22.dp)
-                                        .clickable(enabled = input.isNotBlank() && !generation.loading) {
-                                            if (awaitingAnswer) {
-                                                studioViewModel.answerBuild(input.trim())
-                                            } else {
-                                                studioViewModel.buildApk(input.trim())
-                                                input = ""
-                                            }
-                                            focus.clearFocus()
-                                        }
-                                )
-                            }
+                        val canSend = (!awaitingAnswer || !generation.loading) && !generation.downloading && !attachmentBusy &&
+                            (input.isNotBlank() || (!awaitingAnswer && attachment != null))
+                        var composerFocused by remember { mutableStateOf(false) }
+                        val composerBorder by animateColorAsState(
+                            if (composerFocused) BlueNormal else BlueLightActive, label = "composerBorder"
                         )
+                        Surface(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(16.dp),
+                            color = NeutralWhite,
+                            contentColor = BlueDarker,
+                            border = androidx.compose.foundation.BorderStroke(1.dp, composerBorder)
+                        ) {
+                            Column {
+                                key(generation.conversationId, generation.apk?.clarification?.id) {
+                                    StudioAttachmentControls(
+                                        enabled = (!awaitingAnswer || !generation.loading) && !generation.downloading,
+                                        attachment = attachment,
+                                        onAttachment = { next ->
+                                            attachment?.file(context)?.delete()
+                                            attachment = next
+                                        },
+                                        onBusy = { attachmentBusy = it },
+                                        allowAttachments = !awaitingAnswer,
+                                        onDictation = { transcript ->
+                                            val combined = appendStudioDictation(input, transcript, inputLimit)
+                                            if (combined != null) input = combined
+                                            combined != null
+                                        },
+                                        textInput = {
+                                            val inputStyle = TextStyle(fontFamily = PlusJakartaSansFamily, fontSize = 16.sp,
+                                                lineHeight = 23.sp, color = Neutral900)
+                                            BasicTextField(
+                                                value = input,
+                                                onValueChange = { if (it.length <= inputLimit) input = it },
+                                                modifier = Modifier.fillMaxWidth().focusRequester(requester)
+                                                    .onFocusChanged { composerFocused = it.isFocused },
+                                                textStyle = inputStyle,
+                                                cursorBrush = SolidColor(BlueNormal),
+                                                maxLines = 5,
+                                                decorationBox = { innerTextField ->
+                                                    Box(Modifier.fillMaxWidth().padding(start = 14.dp, end = 14.dp, top = 12.dp, bottom = 4.dp)) {
+                                                        if (input.isEmpty()) Text(
+                                                            if (awaitingAnswer) "Jawab pertanyaan AI…" else "Tulis idemu…",
+                                                            style = inputStyle.copy(color = Neutral600)
+                                                        )
+                                                        innerTextField()
+                                                    }
+                                                }
+                                            )
+                                        },
+                                        sendAction = {
+                                            FilledIconButton(
+                                                enabled = canSend,
+                                                colors = IconButtonDefaults.filledIconButtonColors(
+                                                    containerColor = BlueNormalActive, contentColor = NeutralWhite,
+                                                    disabledContainerColor = Neutral200, disabledContentColor = Neutral500
+                                                ),
+                                                onClick = {
+                                                    if (awaitingAnswer) {
+                                                        studioViewModel.answerBuild(input.trim())
+                                                    } else {
+                                                        studioViewModel.buildApk(input.trim(), attachment)
+                                                        input = ""
+                                                        attachment = null
+                                                    }
+                                                    focus.clearFocus()
+                                                }
+                                            ) {
+                                                Icon(painterResource(R.drawable.ic_send_horizontal), "Kirim pesan", Modifier.size(20.dp))
+                                            }
+                                        }
+                                    )
+                                }
+                            }
+                        }
 
                         Spacer(Modifier.height(6.dp))
 
@@ -1121,7 +1193,8 @@ private fun GenerationStatus(
     onRetry: () -> Unit,
     onDownload: () -> Unit,
     onPreview: () -> Unit,
-    onSharePrompt: () -> Unit = {}
+    onSharePrompt: () -> Unit = {},
+    onAnswer: (() -> Unit)? = null
 ) {
     Surface(
         color = NeutralWhite,
@@ -1145,6 +1218,7 @@ private fun GenerationStatus(
                         state.apk?.status == "ready" -> "Aplikasi Web Siap"
                         state.apk?.status == "awaiting_answer" -> "YAP AI Menunggu Jawabanmu"
                         state.apk?.status == "building" -> "YAP AI sedang mengerjakan permintaanmu…"
+                        state.apk?.status == "queued" -> "Menunggu giliran…"
                         else -> "Menunggu YAP AI…"
                     },
                     modifier = Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite },
@@ -1165,10 +1239,16 @@ private fun GenerationStatus(
                     Text(it, fontFamily = PlusJakartaSansFamily, fontSize = 15.sp, color = BlueDarker)
                 }
             }
+            if (onAnswer != null) TextButton(onClick = onAnswer) { Text("Jawab pertanyaan") }
             if (state.loading) {
                 LinearProgressIndicator(Modifier.fillMaxWidth(), color = BlueNormal)
                 Text(
-                    if (state.apk?.status == "awaiting_answer") "Mengirim jawaban…" else "YAP AI sedang membuatkan aplikasi web...",
+                    when (state.apk?.status) {
+                        "awaiting_answer" -> "Mengirim jawaban…"
+                        "queued" -> "Muse akan mengambil tugas ini saat worker tersedia."
+                        "building" -> "Muse sedang menyiapkan aplikasi."
+                        else -> "Mengirim permintaan…"
+                    },
                     fontFamily = PlusJakartaSansFamily,
                     fontSize = 12.sp,
                     color = Neutral500

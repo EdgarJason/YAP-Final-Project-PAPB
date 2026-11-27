@@ -55,6 +55,8 @@ export function createFilesystemRepository({ directory, now = Date.now } = {}) {
       ownerHash: raw.ownerHash || raw.owner || null,
       prompt: raw.prompt,
       context: raw.context || '',
+      attachment: raw.attachment ?? null,
+      hasAttachment: !!raw.attachment,
       responseMode: raw.responseMode || 'apk',
       status: raw.status,
       created: raw.created ?? (raw.createdAt ? Date.parse(raw.createdAt) : 0),
@@ -139,10 +141,10 @@ export function createFilesystemRepository({ directory, now = Date.now } = {}) {
     kind: 'filesystem',
     root,
 
-    async create({ id, ownerHash, prompt, context, responseMode }) {
+    async create({ id, ownerHash, prompt, context, responseMode, attachment }) {
       return withLock(() => {
         const at = now();
-        const requestHash = canonicalRequestHash({ id, ownerHash, prompt, context, responseMode });
+        const requestHash = canonicalRequestHash({ id, ownerHash, prompt, context, responseMode, attachment });
         const existing = read(id);
         if (existing) {
           requireOwner(existing, ownerHash);
@@ -155,7 +157,7 @@ export function createFilesystemRepository({ directory, now = Date.now } = {}) {
           return { job: existing, created: false };
         }
         const job = normalize({
-          id, ownerHash, owner: ownerHash, prompt, context: context || '', responseMode,
+          id, ownerHash, owner: ownerHash, prompt, context: context || '', responseMode, attachment,
           status: 'queued', created: at, createdAt: new Date(at).toISOString(),
           updatedAt: new Date(at).toISOString(), queuedAt: at,
           queueRevision: 0, version: 0, clarifications: [], requestHash,
@@ -167,6 +169,11 @@ export function createFilesystemRepository({ directory, now = Date.now } = {}) {
 
     async get(id) {
       return read(id);
+    },
+
+    async getAttachment({ jobId, lease }) {
+      const job = read(jobId);
+      return job?.status === 'building' && job.lease === lease && leaseActive(job, now()) ? job.attachment : null;
     },
 
     async signal() {

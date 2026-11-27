@@ -2,6 +2,7 @@ package com.example.yap_finalprojectpapb.data
 
 import android.content.Context
 import android.net.Uri
+import android.util.Base64
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -59,13 +60,35 @@ class ApkBuildGateway(private val settingsStore: GatewaySettingsStore) {
         }
     }
 
-    suspend fun submit(settings: GatewaySettings, id: String, prompt: String, context: String = ""): ApkBuild =
-        request(settings, "/api/build", buildJsonObject {
+    suspend fun submit(settings: GatewaySettings, id: String, prompt: String, context: String = "", attachment: StudioAttachment? = null, localFile: File? = null): ApkBuild {
+        val encoded = if (attachment == null) null else withContext(Dispatchers.IO) {
+            val file = checkNotNull(localFile)
+            check(file.isFile && file.length() in 1..studioAttachmentLimit.toLong()) { "Lampiran tidak tersedia atau terlalu besar." }
+            retryNetwork {
+                val connection = connect(settings, "/api/capabilities", "GET")
+                try {
+                    if (connection.responseCode == 404) error("Gateway ini belum menerima lampiran.")
+                    checkResponse(connection)
+                    val json = connection.inputStream.bufferedReader().use { Json.parseToJsonElement(it.readText()).jsonObject }
+                    val limit = json["maxAttachmentBytes"]?.jsonPrimitive?.intOrNull ?: 0
+                    check(limit > 0) { "Gateway ini belum menerima lampiran." }
+                    check(file.length() <= limit) { "Lampiran melebihi batas gateway." }
+                } finally { connection.disconnect() }
+            }
+            Base64.encodeToString(file.readBytes(), Base64.NO_WRAP)
+        }
+        return request(settings, "/api/build", buildJsonObject {
             put("id", id)
             put("prompt", prompt)
             put("context", context)
             put("responseMode", "chat")
+            if (attachment != null && encoded != null) putJsonObject("attachment") {
+                put("name", attachment.name)
+                put("mimeType", attachment.mimeType)
+                put("base64", encoded)
+            }
         }.toString())
+    }
 
     suspend fun status(settings: GatewaySettings, id: String): ApkBuild = request(settings, "/api/build/$id")
 

@@ -46,7 +46,7 @@ class StudioViewModel(
     private val apkGateway = ApkBuildGateway(settingsStore)
     private val mutableState = MutableStateFlow(StudioUiState())
     val state = mutableState.asStateFlow()
-    private var request: Job? = null
+    private val requests = mutableMapOf<String, Job>()
     private var previewRequest: Job? = null
     private var downloadRequest: Job? = null
 
@@ -71,69 +71,85 @@ class StudioViewModel(
 
     fun openConversation(id: String, turnId: String? = null) {
         val conversation = state.value.conversations.find { it.id == id } ?: return
-        request?.cancel()
         previewRequest?.cancel()
         downloadRequest?.cancel()
         val turn = conversation.turns.find { it.id == turnId } ?: conversation.turns.lastOrNull()
         publish(StudioUiState(
             conversationId = id, conversations = state.value.conversations,
             turns = conversation.turns, activeTurnId = turn?.id,
-            prompt = turn?.prompt.orEmpty(), apk = turn?.apk, reply = turn?.reply, error = turn?.error
+            prompt = turn?.prompt.orEmpty(), apk = turn?.apk, reply = turn?.reply, error = turn?.error,
+            loading = turn?.let { requests[it.id]?.isActive } == true
         ))
-        if (turn != null && turn.reply == null && turn.apk?.status !in listOf("ready", "responded", "failed")) pollBuild()
+        conversation.turns.filter { it.reply == null && it.error == null &&
+            it.apk?.status !in listOf("ready", "responded", "failed", "awaiting_answer") }.forEach { pollBuild(it.id) }
         loadPreview()
     }
 
-    fun buildApk(prompt: String) {
-        if (state.value.loading || state.value.downloading || prompt.isBlank() || prompt.length > 6000) return
-        request?.cancel()
-        val text = prompt.trim()
-        val greeting = text.lowercase().matches(Regex("(hi|hai|halo|hello|hei|hey)(\\s+(yap|muse))?[!.,?\\s]*"))
+    fun buildApk(prompt: String, attachment: StudioAttachment? = null) {
+        if (state.value.downloading || (prompt.isBlank() && attachment == null) || prompt.length > 6000) return
+        val text = prompt.trim().ifBlank { "Tolong baca lampiran ini dan bantu saya merancang aplikasi. Tanyakan jika instruksinya belum jelas." }
+        val greeting = attachment == null && text.lowercase().matches(Regex("(hi|hai|halo|hello|hei|hey)(\\s+(yap|muse))?[!.,?\\s]*"))
         val reply = if (greeting) "Halo! Jelaskan aplikasi yang ingin kamu buat. Kamu bisa meminta revisi di percakapan ini, lalu mencoba hasilnya di tab Preview." else null
-        val turn = StudioTurn(UUID.randomUUID().toString(), text, reply = reply)
+        val turn = StudioTurn(UUID.randomUUID().toString(), text, reply = reply, attachment = attachment)
         publish(state.value.copy(
             prompt = text, activeTurnId = turn.id, turns = state.value.turns + turn,
             apk = null, reply = reply, error = null, downloadMessage = null, loading = false
         ))
-        if (reply == null) pollBuild()
+        if (reply == null) pollBuild(turn.id)
     }
 
     fun answerBuild(answer: String) {
         val question = state.value.apk?.clarification ?: return
         if (state.value.loading || state.value.apk?.status != "awaiting_answer" ||
             answer.isBlank() || answer.length > 1200) return
-        pollBuild(question.id to answer.trim())
+        val turnId = state.value.activeTurnId ?: return
+        pollBuild(turnId, question.id to answer.trim())
     }
 
+    private fun updateTurn(turnId: String, loading: Boolean? = null, update: (StudioTurn) -> StudioTurn) {
+        val current = state.value
+        val conversation = current.conversations.firstOrNull { chat -> chat.turns.any { it.id == turnId } } ?: return
+        val updated = conversation.turns.map { if (it.id == turnId) update(it) else it }
+        val conversations = current.conversations.map { if (it.id == conversation.id) it.copy(turns = updated) else it }
+        val next = current.copy(conversations = conversations, turns = if (current.conversationId == conversation.id) updated else current.turns)
+        val turn = updated.first { it.id == turnId }
+        publish(if (current.activeTurnId == turnId) next.copy(
+            apk = turn.apk, error = turn.error, reply = turn.reply, loading = loading ?: next.loading
+        ) else next)
+    }
 
-    private fun pollBuild(answer: Pair<String, String>? = null) {
-        val turn = state.value.turns.find { it.id == state.value.activeTurnId } ?: return
-        request?.cancel()
-        publish(state.value.copy(loading = true, error = null, downloadMessage = null))
-        request = viewModelScope.launch {
+    private fun pollBuild(turnId: String, answer: Pair<String, String>? = null) {
+        if (requests[turnId]?.isActive == true) return
+        val turns = state.value.conversations.firstOrNull { chat -> chat.turns.any { it.id == turnId } }?.turns ?: return
+        val turn = turns.first { it.id == turnId }
+        val context = turn.submissionContext ?: turns.takeWhile { it.id != turn.id }.joinToString("\n\n") {
+            "Pengguna: ${it.prompt}\nBalasan: ${it.reply ?: it.apk?.message ?: it.apk?.status.orEmpty()}" +
+                (it.apk?.let { job -> "\nJob sebelumnya: ${job.id}" }.orEmpty()) +
+                (it.apk?.clarification?.let { q -> "\nKlarifikasi: ${q.question}\nJawaban: ${q.answer.orEmpty()}" }.orEmpty())
+        }.takeLast(12_000)
+        updateTurn(turnId, loading = true) { it.copy(error = null, submissionContext = context) }
+        val request = viewModelScope.launch(start = CoroutineStart.LAZY) {
             try {
                 val session = apkGateway.session()
                 check(turn.gatewayUrl == null || turn.gatewayUrl == session.url) {
                     "Gunakan alamat gateway percakapan ini untuk melanjutkan tugas."
                 }
-                val turns = state.value.turns.map { if (it.id == turn.id) it.copy(gatewayUrl = session.url) else it }
-                publish(state.value.copy(turns = turns))
-                val context = turns.takeWhile { it.id != turn.id }.joinToString("\n\n") {
-                    "Pengguna: ${it.prompt}\nBalasan: ${it.reply ?: it.apk?.message ?: it.apk?.status.orEmpty()}" +
-                        (it.apk?.let { job -> "\nJob sebelumnya: ${job.id}" }.orEmpty()) +
-                        (it.apk?.clarification?.let { q -> "\nKlarifikasi: ${q.question}\nJawaban: ${q.answer.orEmpty()}" }.orEmpty())
-                }.takeLast(12_000)
-                var job = if (answer == null) apkGateway.submit(session, turn.id, turn.prompt, context)
-                    else apkGateway.answer(session, turn.id, answer.first, answer.second)
+                updateTurn(turnId) { it.copy(gatewayUrl = session.url) }
+                var job = when {
+                    answer != null -> apkGateway.answer(session, turn.id, answer.first, answer.second)
+                    turn.apk != null -> apkGateway.status(session, turn.id)
+                    else -> apkGateway.submit(session, turn.id, turn.prompt, context, turn.attachment,
+                        turn.attachment?.file(getApplication()))
+                }
                 repeat(180) {
                     currentCoroutineContext().ensureActive()
                     check(job.id == turn.id) { "ID respons tugas tidak sesuai." }
-                    publish(state.value.copy(apk = job))
+                    val waiting = job.status in listOf("queued", "building")
+                    updateTurn(turnId, loading = waiting) { it.copy(apk = job) }
                     when (job.status) {
                         "ready", "awaiting_answer", "responded" -> {
-                            publish(state.value.copy(loading = false))
                             if (job.status == "ready") {
-                                loadPreview()
+                                if (state.value.activeTurnId == turnId) loadPreview(turnId)
                                 notifier.notifyBuildReady(turn.prompt)
                             } else if (job.status == "awaiting_answer") {
                                 notifier.notifyAwaitingAnswer(turn.prompt)
@@ -158,12 +174,13 @@ class StudioViewModel(
                     "Tidak dapat menghubungi layanan YAP. Coba lagi untuk melanjutkan tugas yang sama."
                 }
                 notifier.notifyBuildFailed(turn.prompt, errMsg)
-                publish(state.value.copy(
-                    loading = false,
-                    error = errMsg
-                ))
+                updateTurn(turnId, loading = false) { it.copy(error = errMsg) }
+            } finally {
+                requests.remove(turnId)
             }
         }
+        requests[turnId] = request
+        request.start()
     }
 
     fun loadPreview(turnId: String? = null) {
@@ -216,14 +233,14 @@ class StudioViewModel(
     }
 
     fun retry(turnId: String? = state.value.activeTurnId) {
-        if (state.value.loading || state.value.downloading) return
+        if (state.value.downloading) return
         val turn = state.value.turns.find { it.id == turnId } ?: return
+        if (requests[turn.id]?.isActive == true) return
         publish(state.value.copy(activeTurnId = turn.id, prompt = turn.prompt, apk = turn.apk, reply = turn.reply, error = turn.error))
-        if (state.value.apk?.status == "failed") buildApk(state.value.prompt) else pollBuild()
+        if (state.value.apk?.status == "failed") buildApk(state.value.prompt, turn.attachment) else pollBuild(turn.id)
     }
 
     fun reset() {
-        request?.cancel()
         previewRequest?.cancel()
         downloadRequest?.cancel()
         val empty = state.value.conversations.find { it.turns.isEmpty() }

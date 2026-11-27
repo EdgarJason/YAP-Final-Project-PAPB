@@ -14,7 +14,9 @@ data class StudioTurn(
     val apk: ApkBuild? = null,
     val reply: String? = null,
     val error: String? = null,
-    val gatewayUrl: String? = null
+    val gatewayUrl: String? = null,
+    val attachment: StudioAttachment? = null,
+    val submissionContext: String? = null
 )
 
 @Serializable

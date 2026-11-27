@@ -12,6 +12,8 @@ Untuk cloud gunakan **`muse/worker-v2.sh`**, bukan `worker.sh`. Alurnya `claim` 
 
 Sebelum prepare, periksa **APK akhir yang sudah ditandatangani**: `AndroidManifest.xml`, `classes.dex`, aset yang diminta, label, ikon, serta tanda tangan. `apksigner verify` saja tidak membuktikan aplikasi dapat dipasang. Untuk wrapper WebView, jalankan javac → d8 → sertakan classes.dex dalam APK → zipalign → sign, lalu uji instalasi dan peluncuran di emulator/perangkat bila tersedia. HTML yang berfungsi dalam Playwright bukan bukti wrapper Android valid. Gateway menolak APK tanpa classes.dex saat finalize. Jangan menandai ready atau mengganti APK dengan hasil contoh jika instalasi gagal.
 
+Manifest hasil juga wajib menetapkan `uses-sdk` secara eksplisit (baseline wrapper: minSdkVersion 24, targetSdkVersion 34 dengan SDK 34), serta versionCode positif dan versionName. Periksa nilai tersebut melalui `aapt2 dump badging` pada APK akhir. `compileSdkVersion` bukan pengganti targetSdkVersion. Manifest tanpa uses-sdk bisa ditolak Android modern sebagai target SDK 0; jangan mengatasi kegagalan itu dengan bypass pembatasan instalasi. Perbaiki template worker, rebuild, dan uji lagi.
+
 Hook enabled tidak menjamin polling terus hidup setelah VM restart. Periksa waktu poll terakhir, worker aktif, lease, dan recovery state. Lease/prepare dari attempt berbeda tidak boleh dicampur. Setelah restart gunakan claim resmi; jika perlu prepare/upload baru di bawah lease baru. Antrean bertahan di Postgres, tetapi proses dan toolchain VM harus diperiksa ulang. Tidak ada jaminan SLA worker Muse.
 
 ### Gateway disk lokal (protokol lama)

@@ -22,7 +22,8 @@ export const LIMITS = {
   maxAttempts: 3,
   maxPreviewHtmlBytes: 2 * 1024 * 1024, // 2 MiB UTF-8
   maxPreviewEncodedBytes: 3 * 1024 * 1024, // 3 MiB after JSON escaping
-  maxSubmitBodyBytes: 128 * 1024, // 128 KiB before parsing (§6)
+  maxSubmitBodyBytes: 3 * 1024 * 1024, // JSON + base64 (fits Vercel's body limit)
+  maxAttachmentBytes: 2 * 1024 * 1024,
   maxResultBodyBytes: 3 * 1024 * 1024, // finalize JSON, incl. preview
   maxSourceBytes: 8 * 1024 * 1024, // source snapshot, design §10
   signedUploadTtlSeconds: 2 * 60 * 60, // Supabase signed upload URL: 2h
@@ -91,7 +92,26 @@ export function validateSubmit(data) {
   });
   const responseMode = data.responseMode ?? 'apk';
   if (!RESPONSE_MODES.includes(responseMode)) throw badRequest('Mode respons tidak valid.');
-  return { id, prompt, context, responseMode };
+  return { id, prompt, context, responseMode, ...(data.attachment !== undefined && { attachment: validateAttachment(data.attachment) }) };
+}
+
+function validateAttachment(attachment) {
+  if (!attachment || typeof attachment !== 'object') throw badRequest('Lampiran tidak valid.');
+  const { name, mimeType, base64 } = attachment;
+  if (typeof name !== 'string' || !name.trim() || name.length > 120 || CONTROL_RE.test(name) || /[\\/]/.test(name) || name === '.' || name === '..') {
+    throw badRequest('Nama lampiran tidak valid.');
+  }
+  const allowed = ['image/jpeg', 'image/png', 'image/webp', 'application/pdf', 'text/plain', 'text/csv', 'audio/mp4', 'audio/mpeg', 'audio/ogg',
+    'application/vnd.openxmlformats-officedocument.wordprocessingml.document'];
+  if (!allowed.includes(mimeType)) throw badRequest('Format lampiran tidak didukung.');
+  if (typeof base64 !== 'string' || !base64 || base64.length > Math.ceil(LIMITS.maxAttachmentBytes / 3) * 4) {
+    throw badRequest('Lampiran maksimal 2 MiB.');
+  }
+  const bytes = Buffer.from(base64, 'base64');
+  if (!bytes.length || bytes.length > LIMITS.maxAttachmentBytes || bytes.toString('base64') !== base64) {
+    throw badRequest('Isi lampiran tidak valid atau melebihi 2 MiB.');
+  }
+  return { name, mimeType, base64 };
 }
 
 export function validateAnswer(data) {
@@ -171,9 +191,9 @@ export function validateFail(data) {
 }
 
 /** Canonical request hash for idempotent submit retries (§6). */
-export function canonicalRequestHash({ id, ownerHash, prompt, context, responseMode }) {
+export function canonicalRequestHash({ id, ownerHash, prompt, context, responseMode, attachment }) {
   return createHash('sha256')
-    .update(JSON.stringify([id, ownerHash || '', prompt, context || '', responseMode || 'apk']))
+    .update(JSON.stringify([id, ownerHash || '', prompt, context || '', responseMode || 'apk', ...(attachment ? [attachment] : [])]))
     .digest('hex');
 }
 

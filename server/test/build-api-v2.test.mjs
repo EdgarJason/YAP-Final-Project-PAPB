@@ -16,6 +16,7 @@ const ENV = {
   YAP_ACCESS_TOKEN: 'a'.repeat(64),
   YAP_WORKER_TOKEN: 'w'.repeat(64),
   YAP_PUBLIC_BUILDS: '1',
+  YAP_ATTACHMENTS_ENABLED: '1',
 };
 const GUEST = `Bearer guest_${'a'.repeat(64)}`;
 const OTHER_GUEST = `Bearer guest_${'b'.repeat(64)}`;
@@ -93,6 +94,32 @@ test('submit/claim/signal flow with guest isolation and worker auth', async () =
     assert.equal(resumed.body.lease, claim.body.lease);
     return { claim };
   } finally { await rm(directory, { recursive: true, force: true }); }
+});
+
+test('photo, document and audio survive submit and stay private to the active worker', async () => {
+  for (const [name, mimeType] of [['foto.jpg', 'image/jpeg'], ['brief.pdf', 'application/pdf'], ['suara.m4a', 'audio/mp4']]) {
+    const { directory, api } = await setup();
+    try {
+      const id = randomUUID();
+      const attachment = { name, mimeType, base64: Buffer.alloc(200_000, 0x61).toString('base64') };
+      const body = { id, prompt: 'Gunakan lampiran', attachment };
+      const submit = payload => call(api, 'POST', '/api/build', { authorization: GUEST, body: payload });
+      assert.equal((await submit({ ...body, attachment: { ...attachment, name: '../escape' } })).status, 400);
+      assert.equal((await submit({ ...body, attachment: { ...attachment, base64: '?' } })).status, 400);
+      assert.equal((await submit(body)).status, 202);
+      assert.equal((await submit(body)).status, 200);
+      assert.equal((await submit({ ...body, attachment: { ...attachment, base64: 'YQ==' } })).status, 409);
+      const owned = await call(api, 'GET', `/api/build/${id}`, { authorization: GUEST });
+      assert.equal(owned.body.attachment, undefined);
+      const claim = await call(api, 'POST', '/api/build/claim', { authorization: WORKER, body: {} });
+      assert.equal(claim.body.hasAttachment, true);
+      assert.equal(claim.body.attachment, undefined);
+      const path = `/api/build/${id}/attachment`;
+      assert.equal((await call(api, 'GET', path, { authorization: GUEST, lease: claim.body.lease })).status, 401);
+      assert.equal((await call(api, 'GET', path, { authorization: WORKER, lease: randomUUID() })).status, 404);
+      assert.deepEqual((await call(api, 'GET', path, { authorization: WORKER, lease: claim.body.lease })).body, attachment);
+    } finally { await rm(directory, { recursive: true, force: true }); }
+  }
 });
 
 test('renew extends the lease; a stale lease cannot mutate', async () => {
