@@ -238,47 +238,7 @@ fun ChatStudioScreen(
                             }
                         }
 
-                        Spacer(Modifier.height(20.dp))
-
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(10.dp))
-                                .clickable {
-                                    scope.launch { drawer.close() }
-                                    onCommunityClick()
-                                }
-                                .padding(vertical = 10.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Icon(
-                                    imageVector = Icons.Outlined.Groups,
-                                    contentDescription = "Community",
-                                    tint = BlueDarker,
-                                    modifier = Modifier.size(20.dp)
-                                )
-                                Spacer(Modifier.width(10.dp))
-                                Text(
-                                    text = "COMMUNITY",
-                                    fontFamily = PlusJakartaSansFamily,
-                                    fontSize = 14.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = BlueDarker
-                                )
-                            }
-                            Icon(
-                                painter = painterResource(id = R.drawable.ic_chevron_right),
-                                contentDescription = "Buka Community",
-                                tint = Neutral900,
-                                modifier = Modifier.size(16.dp)
-                            )
-                        }
-
-                        HorizontalDivider(color = Neutral200)
-
-                        Spacer(Modifier.height(18.dp))
+                        Spacer(Modifier.height(28.dp))
 
                         // RECENTS Header (Mengarah langsung ke Chat History)
                         Row(
@@ -348,12 +308,51 @@ fun ChatStudioScreen(
                         }
                     }
 
-                    // Bagian Bawah Drawer: Profile Card dipindah tepat di atas tombol New Chat
+                    // Bagian Bawah Drawer: Community & Profile Card dipindah di atas tombol New Chat
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(bottom = 48.dp)
                     ) {
+                        // COMMUNITY Item (Dipindah tepat di atas nama/profile agar lebih reachable)
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .clickable {
+                                    scope.launch { drawer.close() }
+                                    onCommunityClick()
+                                }
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(
+                                    imageVector = Icons.Outlined.Groups,
+                                    contentDescription = "Community",
+                                    tint = BlueDarker,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                                Spacer(Modifier.width(10.dp))
+                                Text(
+                                    text = "COMMUNITY",
+                                    fontFamily = PlusJakartaSansFamily,
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = BlueDarker
+                                )
+                            }
+                            Icon(
+                                painter = painterResource(id = R.drawable.ic_chevron_right),
+                                contentDescription = "Buka Community",
+                                tint = Neutral900,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
+
+                        Spacer(Modifier.height(10.dp))
+
                         // Profile Card Putih Bersih konsisten dengan Profile Screen
                         Surface(
                             modifier = Modifier

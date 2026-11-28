@@ -852,45 +852,40 @@ private fun ProfileInlineFieldRow(
             modifier = Modifier.padding(bottom = 8.dp)
         )
 
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp)
-        ) {
-            Box(modifier = Modifier.weight(1f)) {
-                AppTextField(
-                    value = value,
-                    onValueChange = onValueChange,
-                    placeholder = placeholder,
-                    focusRequester = if (isEditing) focusRequester else null,
-                    keyboardOptions = keyboardOptions,
-                    keyboardActions = keyboardActions,
-                    readOnly = !isEditing
+        Box(modifier = Modifier.fillMaxWidth()) {
+            AppTextField(
+                value = value,
+                onValueChange = onValueChange,
+                placeholder = placeholder,
+                focusRequester = if (isEditing) focusRequester else null,
+                keyboardOptions = keyboardOptions,
+                keyboardActions = keyboardActions,
+                readOnly = !isEditing,
+                trailingIcon = if (editable) {
+                    {
+                        IconButton(
+                            onClick = if (isEditing) onCancelEdit else onStartEdit,
+                            modifier = Modifier.size(24.dp)
+                        ) {
+                            Icon(
+                                painter = painterResource(
+                                    id = if (isEditing) R.drawable.ic_x else R.drawable.ic_pencil
+                                ),
+                                contentDescription = if (isEditing) "Batal edit $label" else "Edit $label",
+                                tint = if (isEditing) Neutral500 else Neutral900,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
+                } else null
+            )
+            if (editable && !isEditing) {
+                Box(
+                    modifier = Modifier
+                        .matchParentSize()
+                        .clip(RoundedCornerShape(16.dp))
+                        .clickable(onClick = onStartEdit)
                 )
-                if (editable && !isEditing) {
-                    Box(
-                        modifier = Modifier
-                            .matchParentSize()
-                            .clip(RoundedCornerShape(16.dp))
-                            .clickable(onClick = onStartEdit)
-                    )
-                }
-            }
-
-            if (editable) {
-                IconButton(
-                    onClick = if (isEditing) onCancelEdit else onStartEdit,
-                    modifier = Modifier.size(44.dp)
-                ) {
-                    Icon(
-                        painter = painterResource(
-                            id = if (isEditing) R.drawable.ic_x else R.drawable.ic_pencil
-                        ),
-                        contentDescription = if (isEditing) "Batal edit $label" else "Edit $label",
-                        tint = if (isEditing) Neutral500 else Neutral900,
-                        modifier = Modifier.size(if (isEditing) 18.dp else 22.dp)
-                    )
-                }
             }
         }
     }

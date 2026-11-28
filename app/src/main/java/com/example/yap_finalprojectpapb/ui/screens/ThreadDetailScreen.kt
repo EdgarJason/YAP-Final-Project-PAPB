@@ -500,8 +500,12 @@ private fun ThreadMainPostSection(
 
                 if (post.allowRemix) {
                     Spacer(Modifier.height(12.dp))
-                    Text("Post ini membagikan prompt. Studio akan membuat aplikasi baru dari prompt ini.",
-                        style = MaterialTheme.typography.bodySmall, color = Neutral600)
+                    Text(
+                        text = "Post ini membagikan prompt. Studio akan membuat aplikasi baru dari prompt ini.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Neutral600
+                    )
+                    Spacer(Modifier.height(12.dp))
                     AppButton(
                         text = "Buat ulang di Studio",
                         onClick = onTryPrompt,
